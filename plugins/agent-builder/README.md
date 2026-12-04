@@ -1,5 +1,7 @@
 # agent-builder · Fábrica de agentes
 
+<p align="center"><img src="../../docs/images/critters.gif" alt="Un bichito distinto para cada plantilla de agente" width="300"></p>
+
 Crea **subagentes de Claude Code completos** sin tener que saber YAML: un estudio visual donde contás qué querés que haga el agente
 (escrito o dictado), elegís qué puede y qué no puede tocar, y te llevás el archivo listo, validado contra la documentación oficial.
 
@@ -19,13 +21,15 @@ Pensado para **equipos de empresa y gente no técnica**: todo arranca limitado (
 
 ## Instalación
 
-```text
-/plugin marketplace add DiegoBoni/boninerd-marketplace
-/plugin install agent-builder@boninerd
-```
+1. **Cowork (recomendado, se actualiza solo):** *Personalizar → Plugins* → agregar un marketplace → pegá `https://github.com/DiegoBoni/boninerd-marketplace` → instalá **Agent Builder**.
+2. **Claude Code / terminal:**
+   ```text
+   /plugin marketplace add DiegoBoni/boninerd-marketplace
+   /plugin install agent-builder@boninerd
+   ```
+3. **A mano (Claude.ai):** subí el [.skill de la última versión](https://github.com/DiegoBoni/boninerd-marketplace/releases/latest/download/agent-builder.skill) en *Skills*. Así no se actualiza solo.
 
-Para Cowork / Claude.ai, subí el [.skill de la última versión](https://github.com/DiegoBoni/boninerd-marketplace/releases/latest/download/agent-builder.skill).
-Cómo mantenerlo actualizado: ver el [README principal](../../README.md#cómo-mantenerte-actualizado).
+Guía completa, paso a paso con capturas: [README principal](../../README.md#-cómo-se-usa-paso-a-paso).
 
 ## Cómo se usa
 
