@@ -11,12 +11,22 @@
       "name": "agent-builder",
       "source": "./plugins/agent-builder",
       "description": "Fábrica de agentes: crea, revisa y valida subagentes de Claude Code con un estudio visual pensado para equipos y gente no técnica.",
-      "version": "1.0.0",
-      "author": { "name": "BoniNerd", "url": "https://boninerd.com" },
+      "version": "1.0.1",
+      "author": {
+        "name": "BoniNerd",
+        "url": "https://boninerd.com"
+      },
       "homepage": "https://github.com/DiegoBoni/boninerd-marketplace/tree/main/plugins/agent-builder",
       "license": "MIT",
       "category": "productivity",
-      "keywords": ["agentes", "subagents", "agent-builder", "no-code", "frontmatter", "validador"]
+      "keywords": [
+        "agentes",
+        "subagents",
+        "agent-builder",
+        "no-code",
+        "frontmatter",
+        "validador"
+      ]
     }
   ]
 }
