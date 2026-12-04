@@ -1,0 +1,30 @@
+name: Release
+on:
+  push:
+    tags: ['*--v*.*.*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plugin y versión desde el tag
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          echo "plugin=${TAG%--v*}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG##*--v}" >> "$GITHUB_OUTPUT"
+      - name: Empaquetar .skill
+        run: scripts/package-skill.sh "${{ steps.meta.outputs.plugin }}"
+      - name: Notas desde el CHANGELOG
+        run: |
+          awk -v v="${{ steps.meta.outputs.version }}" '
+            $0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+      - name: Crear la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/${{ steps.meta.outputs.plugin }}.skill" \
+            --title "${{ steps.meta.outputs.plugin }} v${{ steps.meta.outputs.version }}" \
+            --notes-file notes.md --latest

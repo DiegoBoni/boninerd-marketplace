@@ -1,0 +1,2210 @@
+/*
+ * agent-spec.js — fuente única de verdad sobre el frontmatter de un subagente de Claude Code.
+ *
+ * Se usa en dos lados (UMD, sin dependencias):
+ *   - Node:    const AgentSpec = require('./agent-spec.js')   (validate-agent.js, tests)
+ *   - Browser: <script> inline dentro de studio/agent-studio.html (global AgentSpec)
+ *
+ * Fuente: https://code.claude.com/docs/en/sub-agents.md  ("Frontmatter reference").
+ * Snapshot de la doc: 2026-12-03. Si la doc cambia, actualizar FIELDS / listas y
+ * reference/frontmatter.md, y correr `node --test` dentro de la skill.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.AgentSpec = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const DOCS = {
+    url: 'https://code.claude.com/docs/en/sub-agents.md',
+    snapshot: '2026-12-03',
+  };
+
+  // ───────────────────────── Valores permitidos ─────────────────────────
+  const COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'];
+  const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable'];
+  const PERMISSION_MODES = ['default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'plan', 'manual'];
+  const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const MEMORY_SCOPES = ['user', 'project', 'local'];
+  const ISOLATIONS = ['worktree'];
+  const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'Stop'];
+  const MCP_TYPES = ['stdio', 'http', 'sse', 'ws'];
+  const CACHE_TTLS = ['5m', '1h'];
+  const SCOPES = ['project', 'user', 'plugin', 'cli', 'managed'];
+
+  // Orden canónico = orden de la tabla "Frontmatter reference" de la doc.
+  const FIELD_ORDER = [
+    'name', 'description', 'tools', 'disallowedTools', 'model', 'permissionMode',
+    'maxTurns', 'autoCompactWindow', 'skills', 'mcpServers', 'hooks', 'memory',
+    'background', 'omitClaudeMd', 'effort', 'isolation', 'color', 'initialPrompt',
+    'experimental',
+  ];
+
+  const FIELDS = [
+    { key: 'name', required: true, type: 'string', group: 'identidad',
+      summary: 'Identificador único (máx. 256 caracteres). No puede empezar con "-" ni contener ":". Los hooks lo reciben como agent_type.',
+      whenOmitted: 'El archivo se trata como documentación: NO se carga como agente.' },
+    { key: 'description', required: true, type: 'string', group: 'identidad',
+      summary: 'Cuándo debe delegar Claude en este agente. Es lo que decide el ruteo automático.',
+      whenOmitted: 'Con name pero sin description, Claude Code omite el archivo.' },
+    { key: 'tools', type: 'list', group: 'capacidades',
+      summary: 'Herramientas permitidas (CSV o lista YAML). Admite mcp__servidor__* y Agent(tipo1, tipo2).',
+      whenOmitted: 'Hereda todas las herramientas disponibles para subagentes (incluidas las MCP).' },
+    { key: 'disallowedTools', type: 'list', group: 'capacidades',
+      summary: 'Herramientas a quitar de las heredadas o de la lista. Un specifier como Bash(git push *) quita la herramienta entera.',
+      whenOmitted: 'No se quita ninguna herramienta.' },
+    { key: 'model', type: 'string', group: 'cerebro',
+      summary: 'Alias (sonnet, opus, haiku, fable), ID completo (claude-opus-5-5) o inherit.',
+      whenOmitted: 'Orden de resolución: parámetro de la invocación, CLAUDE_CODE_SUBAGENT_MODEL, modelo de la conversación.' },
+    { key: 'permissionMode', type: 'enum', group: 'ejecucion', ignoredIn: ['plugin'],
+      summary: 'default | acceptEdits | auto | dontAsk | bypassPermissions | plan (manual = default). La sesión principal puede pisarlo.',
+      whenOmitted: 'Hereda el modo de permisos de la conversación principal.' },
+    { key: 'maxTurns', type: 'integer', group: 'cerebro',
+      summary: 'Máximo de turnos agénticos. Al llegar, devuelve el resultado marcado como parcial y Claude puede reanudarlo.',
+      whenOmitted: 'Sin límite de turnos.' },
+    { key: 'autoCompactWindow', type: 'integer', group: 'cerebro', since: '2.1.296',
+      summary: 'Baja la ventana de auto-compactación a un número de tokens (mínimo 100000).',
+      whenOmitted: 'Ventana de auto-compactación por defecto.' },
+    { key: 'skills', type: 'list', group: 'conocimiento',
+      summary: 'Skills que se inyectan completas en el contexto al arrancar (hasta 32 nombres distintos).',
+      whenOmitted: 'No precarga ninguna (igual puede invocar skills con la herramienta Skill).' },
+    { key: 'mcpServers', type: 'list', group: 'conexiones', ignoredIn: ['plugin'],
+      summary: 'Servidores MCP extra: nombre de uno ya configurado, o definición inline { nombre: config }.',
+      whenOmitted: 'Solo los servidores MCP heredados de la sesión.' },
+    { key: 'hooks', type: 'map', group: 'conexiones', ignoredIn: ['plugin'],
+      summary: 'Hooks de ciclo de vida que corren solo mientras este agente está activo (PreToolUse, PostToolUse, Stop).',
+      whenOmitted: 'Sin hooks propios (los de settings.json siguen aplicando).' },
+    { key: 'memory', type: 'enum', group: 'conocimiento',
+      summary: 'Memoria persistente entre conversaciones: user, project o local. Agrega Read/Write/Edit a sus herramientas.',
+      whenOmitted: 'Sin memoria persistente.' },
+    { key: 'background', type: 'boolean', group: 'ejecucion',
+      summary: 'true = siempre en segundo plano, aunque Claude pida esperarlo.',
+      whenOmitted: 'Los subagentes personalizados que lanza Claude ya arrancan en segundo plano por defecto.' },
+    { key: 'omitClaudeMd', type: 'boolean', group: 'ejecucion', since: '2.1.271',
+      summary: 'true = arranca sin los CLAUDE.md de usuario, proyecto y local (los de política administrada sí cargan).',
+      whenOmitted: 'Carga los CLAUDE.md.' },
+    { key: 'effort', type: 'enum', group: 'cerebro',
+      summary: 'low | medium | high | xhigh | max. Los niveles disponibles dependen del modelo.',
+      whenOmitted: 'Hereda el esfuerzo de la sesión (o el del agente que lo lanzó).' },
+    { key: 'isolation', type: 'enum', group: 'ejecucion',
+      summary: 'worktree = corre en un git worktree temporal (copia aislada del repo).',
+      whenOmitted: 'Trabaja en el mismo checkout que la sesión.' },
+    { key: 'color', type: 'enum', group: 'identidad', ignoredIn: ['cli'],
+      summary: 'Color en la lista de tareas y el transcript: red, blue, green, yellow, purple, orange, pink, cyan.',
+      whenOmitted: 'Sin color asignado.' },
+    { key: 'initialPrompt', type: 'string', group: 'conocimiento', ignoredIn: ['plugin'],
+      summary: 'Primer turno auto-enviado. Solo aplica cuando el agente corre como agente principal (--agent o setting agent).',
+      whenOmitted: 'No se envía ningún primer turno.' },
+    { key: 'experimental', type: 'map', group: 'avanzado', ignoredIn: ['cli'], since: '2.1.248',
+      summary: 'Opciones experimentales. Solo existe cacheTtl: 5m o 1h (TTL del prompt cache).',
+      whenOmitted: 'TTL de cache por defecto.' },
+  ];
+
+  // ───────────────────────── Herramientas ─────────────────────────
+  // Herramientas built-in documentadas (tools-reference). `stripped` = Claude Code las quita siempre de los subagentes.
+  const TOOLS = [
+    { name: 'Read', cat: 'read' }, { name: 'Grep', cat: 'read' }, { name: 'Glob', cat: 'read' }, { name: 'LSP', cat: 'read' },
+    { name: 'Edit', cat: 'write' }, { name: 'Write', cat: 'write' }, { name: 'NotebookEdit', cat: 'write' },
+    { name: 'Bash', cat: 'shell' }, { name: 'PowerShell', cat: 'shell' }, { name: 'Monitor', cat: 'shell' },
+    { name: 'WebFetch', cat: 'web' }, { name: 'WebSearch', cat: 'web' },
+    { name: 'Agent', cat: 'delegate' }, { name: 'SendMessage', cat: 'delegate' }, { name: 'ListAgents', cat: 'delegate' },
+    { name: 'Skill', cat: 'other' }, { name: 'ToolSearch', cat: 'other' }, { name: 'Artifact', cat: 'other' },
+    { name: 'TaskCreate', cat: 'tasks' }, { name: 'TaskGet', cat: 'tasks' }, { name: 'TaskList', cat: 'tasks' },
+    { name: 'TaskUpdate', cat: 'tasks' }, { name: 'TaskStop', cat: 'tasks' }, { name: 'TodoWrite', cat: 'tasks' },
+    { name: 'CronCreate', cat: 'other' }, { name: 'CronDelete', cat: 'other' }, { name: 'CronList', cat: 'other' },
+    { name: 'EnterWorktree', cat: 'other' }, { name: 'ExitWorktree', cat: 'other' },
+    { name: 'ListMcpResourcesTool', cat: 'mcp' }, { name: 'ReadMcpResourceTool', cat: 'mcp' },
+    { name: 'ListPlugins', cat: 'other' }, { name: 'ListSkills', cat: 'other' }, { name: 'SearchPlugins', cat: 'other' },
+    { name: 'SearchSkills', cat: 'other' }, { name: 'SuggestPluginInstall', cat: 'other' }, { name: 'SuggestSkills', cat: 'other' },
+    { name: 'PushNotification', cat: 'other' }, { name: 'RemoteTrigger', cat: 'other' }, { name: 'REPL', cat: 'other' },
+    { name: 'ReportFindings', cat: 'other' }, { name: 'SendFeedback', cat: 'other' }, { name: 'SendUserFile', cat: 'other' },
+    { name: 'ShareOnboardingGuide', cat: 'other' }, { name: 'SubagentHandback', cat: 'other' },
+    // Siempre removidas de los subagentes aunque estén en `tools`:
+    { name: 'AskUserQuestion', cat: 'other', stripped: true }, { name: 'EndConversation', cat: 'other', stripped: true },
+    { name: 'EnterPlanMode', cat: 'other', stripped: true }, { name: 'ExitPlanMode', cat: 'other', stripped: true },
+    { name: 'propose_skills', cat: 'other', stripped: true }, { name: 'ScheduleWakeup', cat: 'other', stripped: true },
+    { name: 'WaitForMcpServers', cat: 'other', stripped: true }, { name: 'Workflow', cat: 'other', stripped: true },
+  ];
+  const TOOL_BY_NAME = {};
+  TOOLS.forEach(function (t) { TOOL_BY_NAME[t.name] = t; });
+  TOOL_BY_NAME.Task = { name: 'Task', cat: 'delegate', alias: 'Agent' }; // alias histórico (v2.1.63)
+
+  /** Parte "base" de una entrada de tools: "Agent(a, b)" → "Agent", "Bash(git *)" → "Bash". */
+  function toolBase(entry) {
+    const i = String(entry).indexOf('(');
+    return (i === -1 ? String(entry) : String(entry).slice(0, i)).trim();
+  }
+
+  function toolCategory(entry) {
+    const base = toolBase(entry);
+    if (/^mcp__/.test(base)) return 'mcp';
+    const t = TOOL_BY_NAME[base];
+    return t ? t.cat : null;
+  }
+
+  /** "Read, Grep, Agent(a, b)" o ['Read', 'Grep'] → ['Read','Grep','Agent(a, b)'] */
+  function parseToolList(value) {
+    if (value === undefined || value === null) return [];
+    if (Array.isArray(value)) return value.map(function (v) { return String(v).trim(); }).filter(Boolean);
+    const out = [];
+    let depth = 0, cur = '';
+    String(value).split('').forEach(function (ch) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth = Math.max(0, depth - 1);
+      if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
+    });
+    out.push(cur.trim());
+    return out.filter(Boolean);
+  }
+
+  // ───────────────────────── YAML (subconjunto) ─────────────────────────
+  // Cubre lo que usan los frontmatter de agentes: mapas, listas, escalares, comillas,
+  // flow [a, b] / {a: 1}, bloques | y >, comentarios. NO soporta anchors, tags ni documentos múltiples.
+  // Para YAML exótico, confirmar con `claude plugin validate <carpeta agents>`.
+
+  class YamlError extends Error {
+    constructor(message, line) {
+      super(line ? 'línea ' + line + ': ' + message : message);
+      this.line = line || null;
+    }
+  }
+
+  function plain(str) {
+    if (str === '' || str === '~' || /^null$/i.test(str)) return null;
+    if (/^(true|false)$/i.test(str)) return str.toLowerCase() === 'true';
+    if (/^[-+]?\d+$/.test(str)) return parseInt(str, 10);
+    if (/^[-+]?(\d*\.\d+|\d+\.\d*)([eE][-+]?\d+)?$/.test(str)) return parseFloat(str);
+    return str;
+  }
+
+  function stripComment(s) {
+    let inS = false, inD = false, prev = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (inD) { if (c === '\\') i++; else if (c === '"') inD = false; continue; }
+      if (inS) { if (c === "'") { if (s[i + 1] === "'") i++; else inS = false; } continue; }
+      const opens = prev === '' || ':[{,-'.indexOf(prev) !== -1;
+      if (c === '"' && opens) inD = true;
+      else if (c === "'" && opens) inS = true;
+      else if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) return s.slice(0, i);
+      if (c !== ' ' && c !== '\t') prev = c;
+    }
+    return s;
+  }
+
+  /** Lee un string entre comillas desde `p`. Devuelve {value, pos}; `pos` queda justo después de la comilla de cierre. */
+  function readQuoted(s, p) {
+    const q = s[p];
+    let out = '';
+    for (let i = p + 1; i < s.length; i++) {
+      const c = s[i];
+      if (q === '"' && c === '\\') {
+        const n = s[++i];
+        if (n === 'n') out += '\n';
+        else if (n === 't') out += '\t';
+        else if (n === 'r') out += '\r';
+        else if (n === '0') out += '\0';
+        else if (n === 'u') { out += String.fromCharCode(parseInt(s.slice(i + 1, i + 5), 16)); i += 4; }
+        else if (n === 'x') { out += String.fromCharCode(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; }
+        else out += n === undefined ? '' : n;
+      } else if (q === "'" && c === "'") {
+        if (s[i + 1] === "'") { out += "'"; i++; } else return { value: out, pos: i + 1 };
+      } else if (q === '"' && c === '"') {
+        return { value: out, pos: i + 1 };
+      } else out += c;
+    }
+    return null; // sin cerrar
+  }
+
+  function skipWs(s, p) { while (p < s.length && /\s/.test(s[p])) p++; return p; }
+
+  function parseFlowNode(s, p, inMapKey) {
+    p = skipWs(s, p);
+    const c = s[p];
+    if (c === '[') {
+      const arr = [];
+      p = skipWs(s, p + 1);
+      while (s[p] !== ']') {
+        if (p >= s.length) throw new YamlError('lista [..] sin cerrar');
+        const r = parseFlowNode(s, p, false);
+        arr.push(r.value);
+        p = skipWs(s, r.pos);
+        if (s[p] === ',') p = skipWs(s, p + 1);
+        else if (s[p] !== ']') throw new YamlError('se esperaba "," o "]" en la lista');
+      }
+      return { value: arr, pos: p + 1 };
+    }
+    if (c === '{') {
+      const obj = {};
+      p = skipWs(s, p + 1);
+      while (s[p] !== '}') {
+        if (p >= s.length) throw new YamlError('mapa {..} sin cerrar');
+        const k = parseFlowNode(s, p, true);
+        p = skipWs(s, k.pos);
+        let v = null;
+        if (s[p] === ':') {
+          const r = parseFlowNode(s, p + 1, false);
+          v = r.value; p = skipWs(s, r.pos);
+        }
+        obj[String(k.value)] = v;
+        if (s[p] === ',') p = skipWs(s, p + 1);
+        else if (s[p] !== '}') throw new YamlError('se esperaba "," o "}" en el mapa');
+      }
+      return { value: obj, pos: p + 1 };
+    }
+    if (c === '"' || c === "'") {
+      const r = readQuoted(s, p);
+      if (!r) throw new YamlError('texto entre comillas sin cerrar');
+      return r;
+    }
+    let j = p;
+    while (j < s.length && ',]}'.indexOf(s[j]) === -1 && !(inMapKey && s[j] === ':' && (s[j + 1] === ' ' || j + 1 === s.length))) j++;
+    return { value: plain(s.slice(p, j).trim()), pos: j };
+  }
+
+  function flowBalanced(s) {
+    let depth = 0, inD = false, inS = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (inD) { if (c === '\\') i++; else if (c === '"') inD = false; continue; }
+      if (inS) { if (c === "'") inS = false; continue; }
+      if (c === '"') inD = true;
+      else if (c === "'" && /[\[{,:\s]/.test(s[i - 1] || ' ')) inS = true;
+      else if (c === '[' || c === '{') depth++;
+      else if (c === ']' || c === '}') depth--;
+    }
+    return depth <= 0 && !inD && !inS;
+  }
+
+  /** Devuelve {key, rest} si `s` tiene forma "clave: valor"; si no, null. */
+  function splitKeyValue(s) {
+    if (!s || s[0] === '[' || s[0] === '{' || /^-(\s|$)/.test(s)) return null;
+    if (s[0] === '"' || s[0] === "'") {
+      const r = readQuoted(s, 0);
+      if (!r) return null;
+      let i = r.pos;
+      while (s[i] === ' ') i++;
+      if (s[i] !== ':' || (i + 1 < s.length && s[i + 1] !== ' ')) return null;
+      return { key: r.value, rest: s.slice(i + 1).trim() };
+    }
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === ':' && (i === s.length - 1 || s[i + 1] === ' ')) {
+        const key = s.slice(0, i).trim();
+        if (!key) return null;
+        return { key: key, rest: s.slice(i + 1).trim() };
+      }
+    }
+    return null;
+  }
+
+  function parseYaml(text) {
+    const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+    let i = 0;
+    const dupKeys = [];
+
+    function info(idx) {
+      const raw = lines[idx];
+      const t = raw.trim();
+      if (t === '' || t[0] === '#') return null;
+      if (/^\t/.test(raw)) throw new YamlError('las tabulaciones no son válidas para indentar en YAML', idx + 1);
+      const indent = raw.match(/^ */)[0].length;
+      return { indent: indent, content: stripComment(raw.slice(indent)).trimEnd() };
+    }
+    function next() { // avanza hasta la próxima línea con contenido; devuelve su info o null
+      while (i < lines.length) { const x = info(i); if (x) return x; i++; }
+      return null;
+    }
+
+    function readBlockScalar(header, parentIndent) {
+      const m = /^([|>])([+-]?)(\d?)$/.exec(header);
+      const folded = m[1] === '>', chomp = m[2];
+      const collected = [];
+      let blockIndent = null;
+      i++;
+      while (i < lines.length) {
+        const raw = lines[i];
+        if (raw.trim() === '') { collected.push(''); i++; continue; }
+        const ind = raw.match(/^ */)[0].length;
+        if (ind <= parentIndent) break;
+        if (blockIndent === null) blockIndent = ind;
+        collected.push(raw.slice(Math.min(ind, blockIndent)));
+        i++;
+      }
+      while (collected.length && collected[collected.length - 1] === '') collected.pop();
+      let value;
+      if (folded) {
+        value = collected.reduce(function (acc, l, idx) {
+          if (idx === 0) return l;
+          const prev = collected[idx - 1];
+          if (l === '') return acc + '\n';
+          return acc + (prev === '' || acc.endsWith('\n') ? '' : ' ') + l;
+        }, '');
+      } else value = collected.join('\n');
+      if (chomp !== '-') value += '\n';
+      return value;
+    }
+
+    function gather(text, parentIndent) {
+      // Une líneas siguientes cuando un string entre comillas o un flow [..] quedó abierto,
+      // o cuando un escalar plano continúa en líneas más indentadas.
+      i++;
+      if (text[0] === '"' || text[0] === "'") {
+        let acc = text;
+        while (!readQuoted(acc, 0) && i < lines.length) { acc += ' ' + lines[i].trim(); i++; }
+        return acc;
+      }
+      if (text[0] === '[' || text[0] === '{') {
+        let acc = text;
+        while (!flowBalanced(acc) && i < lines.length) { acc += ' ' + stripComment(lines[i]).trim(); i++; }
+        return acc;
+      }
+      let acc = text;
+      for (;;) {
+        const nx = next();
+        if (!nx || nx.indent <= parentIndent || splitKeyValue(nx.content) || /^-(\s|$)/.test(nx.content)) break;
+        acc += ' ' + nx.content; i++;
+      }
+      return acc;
+    }
+
+    function scalarFrom(text, lineNo) {
+      if (text[0] === '"' || text[0] === "'") {
+        const r = readQuoted(text, 0);
+        if (!r) throw new YamlError('texto entre comillas sin cerrar', lineNo);
+        if (text.slice(r.pos).trim() !== '') throw new YamlError('texto inesperado después de las comillas', lineNo);
+        return r.value;
+      }
+      if (text[0] === '[' || text[0] === '{') {
+        let r;
+        try { r = parseFlowNode(text, 0, false); } catch (e) { throw new YamlError(e.message, lineNo); }
+        if (text.slice(r.pos).trim() !== '') throw new YamlError('texto inesperado después de la colección', lineNo);
+        return r.value;
+      }
+      if (/^[&*!]/.test(text)) throw new YamlError('anchors, alias y tags no están soportados', lineNo);
+      return plain(text);
+    }
+
+    function parseBlock(indent) {
+      const nx = next();
+      if (!nx || nx.indent < indent) return null;
+      if (/^-(\s|$)/.test(nx.content)) return parseSeq(nx.indent);
+      return parseMap(nx.indent);
+    }
+
+    function valueAfterKey(rest, indent, lineNo) {
+      if (rest === '') {
+        i++;
+        const nx = next();
+        if (nx && (nx.indent > indent || (nx.indent === indent && /^-(\s|$)/.test(nx.content)))) return parseBlock(nx.indent);
+        return null;
+      }
+      if (/^[|>][+-]?\d?$/.test(rest)) return readBlockScalar(rest, indent);
+      return scalarFrom(gather(rest, indent), lineNo);
+    }
+
+    function parseMap(indent) {
+      const map = {};
+      for (;;) {
+        const nx = next();
+        if (!nx || nx.indent < indent) break;
+        if (nx.indent > indent) throw new YamlError('indentación inesperada', i + 1);
+        if (/^-(\s|$)/.test(nx.content)) break;
+        const kv = splitKeyValue(nx.content);
+        if (!kv) throw new YamlError('se esperaba "clave: valor"', i + 1);
+        if (Object.prototype.hasOwnProperty.call(map, kv.key)) dupKeys.push(kv.key);
+        const lineNo = i + 1;
+        map[kv.key] = valueAfterKey(kv.rest, indent, lineNo);
+      }
+      return map;
+    }
+
+    function parseSeq(indent) {
+      const arr = [];
+      for (;;) {
+        const nx = next();
+        if (!nx || nx.indent !== indent || !/^-(\s|$)/.test(nx.content)) break;
+        const lineNo = i + 1;
+        const after = nx.content.replace(/^-\s*/, '');
+        if (after === '') {
+          i++;
+          const n2 = next();
+          arr.push(n2 && n2.indent > indent ? parseBlock(n2.indent) : null);
+          continue;
+        }
+        if (splitKeyValue(after) || /^-(\s|$)/.test(after)) {
+          // "- clave: valor" → el contenido pasa a ser un bloque indentado en la columna del contenido
+          const col = lines[i].indexOf(after, indent + 1);
+          lines[i] = ' '.repeat(col) + lines[i].slice(col);
+          arr.push(parseBlock(col));
+          continue;
+        }
+        arr.push(scalarFrom(gather(after, indent), lineNo));
+      }
+      return arr;
+    }
+
+    const first = next();
+    if (!first) return { value: {}, dupKeys: dupKeys };
+    const value = parseBlock(first.indent);
+    const rest = next();
+    if (rest) throw new YamlError('contenido inesperado', i + 1);
+    return { value: value === null ? {} : value, dupKeys: dupKeys };
+  }
+
+  // ───────────────────────── YAML: emisión ─────────────────────────
+  function needsQuotes(s) {
+    if (s === '') return true;
+    if (/^\s|\s$/.test(s)) return true;
+    if (/^[?:,\[\]{}#&*!|>'"%@`]/.test(s)) return true;
+    if (/^-(\s|$)/.test(s)) return true;
+    if (/:(\s|$)/.test(s) || /\s#/.test(s)) return true;
+    if (/^(true|false|null|~|yes|no|on|off)$/i.test(s)) return true;
+    if (/^[-+]?(\d[\d_]*(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/.test(s) || /^0x[0-9a-f]+$/i.test(s)) return true;
+    if (/[\n\r\t]/.test(s)) return true;
+    return false;
+  }
+
+  function emitScalar(v) {
+    if (v === null || v === undefined) return 'null';
+    if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+    const s = String(v);
+    return needsQuotes(s) ? JSON.stringify(s) : s;
+  }
+
+  function emitKey(k) {
+    return /^[A-Za-z_][\w.\-]*$/.test(k) ? k : JSON.stringify(k);
+  }
+
+  function emitEntry(k, v, indent, out) {
+    const pad = ' '.repeat(indent), key = emitKey(k);
+    if (Array.isArray(v)) {
+      if (!v.length) { out.push(pad + key + ': []'); return; }
+      out.push(pad + key + ':');
+      emitSeq(v, indent + 2, out);
+    } else if (v && typeof v === 'object') {
+      if (!Object.keys(v).length) { out.push(pad + key + ': {}'); return; }
+      out.push(pad + key + ':');
+      emitMap(v, indent + 2, out);
+    } else if (typeof v === 'string' && v.indexOf('\n') !== -1 && !/^\s/.test(v)) {
+      out.push(pad + key + ': ' + (v.slice(-1) === '\n' ? '|' : '|-'));
+      v.replace(/\n$/, '').split('\n').forEach(function (l) { out.push(l === '' ? '' : pad + '  ' + l); });
+    } else {
+      out.push(pad + key + ': ' + emitScalar(v));
+    }
+  }
+
+  function emitMap(obj, indent, out) {
+    Object.keys(obj).forEach(function (k) { if (obj[k] !== undefined) emitEntry(k, obj[k], indent, out); });
+  }
+
+  function emitSeq(arr, indent, out) {
+    const pad = ' '.repeat(indent);
+    arr.forEach(function (item) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        if (!Object.keys(item).length) { out.push(pad + '- {}'); return; }
+        const sub = [];
+        emitMap(item, indent + 2, sub);
+        sub[0] = pad + '- ' + sub[0].slice(indent + 2);
+        sub.forEach(function (l) { out.push(l); });
+      } else if (Array.isArray(item)) {
+        out.push(pad + '-');
+        emitSeq(item, indent + 2, out);
+      } else out.push(pad + '- ' + emitScalar(item));
+    });
+  }
+
+  /** Ordena las claves según FIELD_ORDER; las desconocidas van al final (se conservan). */
+  function orderFrontmatter(fm) {
+    const out = {};
+    FIELD_ORDER.forEach(function (k) { if (fm[k] !== undefined && fm[k] !== null) out[k] = fm[k]; });
+    Object.keys(fm).forEach(function (k) { if (!(k in out) && fm[k] !== undefined) out[k] = fm[k]; });
+    return out;
+  }
+
+  /** `tools`/`disallowedTools` se escriben como CSV (como en la doc); el resto se emite tal cual. */
+  function emitFrontmatter(fm) {
+    const o = orderFrontmatter(fm);
+    ['tools', 'disallowedTools'].forEach(function (k) {
+      if (Array.isArray(o[k])) o[k] = o[k].join(', ');
+    });
+    const out = [];
+    emitMap(o, 0, out);
+    return out.join('\n');
+  }
+
+  function emitAgentFile(agent) {
+    const body = String(agent.body || '').replace(/^\s*\n/, '').replace(/\s+$/, '');
+    return '---\n' + emitFrontmatter(agent.frontmatter || {}) + '\n---\n\n' + body + '\n';
+  }
+
+  // ───────────────────────── Archivo .md ─────────────────────────
+  /** Separa frontmatter y cuerpo. Devuelve { frontmatter|null, body, dupKeys, issues[] }. */
+  function parseAgentFile(text) {
+    const src = String(text).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    const lines = src.split('\n');
+    const issues = [];
+    if (lines[0].trimEnd() !== '---') {
+      issues.push({ level: 'error', field: null, code: 'no-frontmatter',
+        message: 'La primera línea del archivo debe ser "---". Sin eso Claude Code lo trata como documentación, no como agente.' });
+      return { frontmatter: null, body: src, dupKeys: [], issues: issues };
+    }
+    let end = -1;
+    for (let n = 1; n < lines.length; n++) { if (lines[n].trimEnd() === '---') { end = n; break; } }
+    if (end === -1) {
+      issues.push({ level: 'error', field: null, code: 'frontmatter-unclosed',
+        message: 'Falta el "---" que cierra el frontmatter.' });
+      return { frontmatter: null, body: src, dupKeys: [], issues: issues };
+    }
+    const body = lines.slice(end + 1).join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
+    let parsed;
+    try {
+      parsed = parseYaml(lines.slice(1, end).join('\n'));
+    } catch (e) {
+      issues.push({ level: 'error', field: null, code: 'yaml-parse',
+        message: 'El YAML no se puede leer (' + e.message + '). Claude Code descarta el archivo entero si no parsea.' });
+      return { frontmatter: null, body: body, dupKeys: [], issues: issues };
+    }
+    if (!parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
+      issues.push({ level: 'error', field: null, code: 'yaml-not-map', message: 'El frontmatter debe ser un mapa "clave: valor".' });
+      return { frontmatter: null, body: body, dupKeys: [], issues: issues };
+    }
+    parsed.dupKeys.forEach(function (k) {
+      issues.push({ level: 'warn', field: k, code: 'duplicate-key', message: 'La clave "' + k + '" está repetida; solo cuenta una.' });
+    });
+    return { frontmatter: parsed.value, body: body, dupKeys: parsed.dupKeys, issues: issues };
+  }
+
+  // ───────────────────────── Validación ─────────────────────────
+  function levenshtein(a, b) {
+    const m = [];
+    for (let i = 0; i <= a.length; i++) m[i] = [i];
+    for (let j = 1; j <= b.length; j++) m[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+    }
+    return m[a.length][b.length];
+  }
+
+  function suggest(word, candidates) {
+    const norm = function (s) { return String(s).toLowerCase().replace(/[_\-\s]/g, ''); };
+    const w = norm(word);
+    let best = null, bestD = 3;
+    candidates.forEach(function (c) {
+      if (norm(c) === w) { best = c; bestD = 0; return; }
+      const d = levenshtein(w, norm(c));
+      if (d < bestD) { best = c; bestD = d; }
+    });
+    return best;
+  }
+
+  const isStr = function (v) { return typeof v === 'string'; };
+  const isInt = function (v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; };
+  const isObj = function (v) { return v && typeof v === 'object' && !Array.isArray(v); };
+
+  /**
+   * validate({ frontmatter, body }, { scope })  → [{ level: 'error'|'warn'|'info', field, code, message }]
+   * scope: project | user | plugin | cli | managed  (cambia qué campos se ignoran).
+   */
+  function validate(agent, opts) {
+    const scope = (opts && opts.scope) || 'project';
+    const fm = (agent && agent.frontmatter) || {};
+    const body = agent && agent.body != null ? String(agent.body) : '';
+    const out = [];
+    const add = function (level, field, code, message) { out.push({ level: level, field: field, code: code, message: message }); };
+    const has = function (k) { return fm[k] !== undefined && fm[k] !== null; };
+
+    // Campos desconocidos: Claude Code los ignora sin avisar.
+    Object.keys(fm).forEach(function (k) {
+      if (FIELD_ORDER.indexOf(k) === -1) {
+        const s = suggest(k, FIELD_ORDER);
+        add('warn', k, 'unknown-field', 'Campo "' + k + '" no reconocido: Claude Code lo ignora sin avisar.' + (s ? ' ¿Quisiste decir "' + s + '"?' : ''));
+      }
+    });
+
+    // name
+    if (!has('name')) {
+      add('error', 'name', 'name-missing', 'Falta "name": sin él el archivo se trata como documentación y no se carga como agente.');
+    } else if (!isStr(fm.name) || fm.name.trim() === '') {
+      add('error', 'name', 'name-type', '"name" debe ser texto no vacío.');
+    } else {
+      const n = fm.name;
+      if (n.length > 256) add('error', 'name', 'name-length', '"name" supera los 256 caracteres.');
+      if (n[0] === '-') add('error', 'name', 'name-dash', '"name" no puede empezar con "-".');
+      if (n.indexOf(':') !== -1) add('error', 'name', 'name-colon', '"name" no puede contener ":" (reservado para identificadores de plugins).');
+      if (!/^[a-z0-9][a-z0-9_-]*$/.test(n) && n.indexOf(':') === -1 && n[0] !== '-') {
+        add('warn', 'name', 'name-style', 'Convención: minúsculas, números y guiones (ej. code-reviewer). Con espacios o mayúsculas es más difícil de invocar con @-mention.');
+      }
+    }
+
+    // description
+    if (!has('description')) {
+      add('error', 'description', 'description-missing', 'Falta "description": con name pero sin description Claude Code omite el archivo.');
+    } else if (!isStr(fm.description) || fm.description.trim() === '') {
+      add('error', 'description', 'description-type', '"description" debe ser texto no vacío.');
+    } else {
+      const d = fm.description;
+      if (d.length < 40) add('warn', 'description', 'description-short', 'Descripción muy corta: Claude decide cuándo delegar leyéndola. Contá qué hace y cuándo usarlo.');
+      if (!/(use proactively|use (it |this )?(immediately|when|after|before|for)|cuándo|cuando|usar|usá|usalo|proactiv)/i.test(d)) {
+        add('info', 'description', 'description-no-trigger', 'Tip: sumá una frase de disparo ("Use proactively after code changes…") para que Claude delegue solo.');
+      }
+      if (d.length > 600) add('info', 'description', 'description-long', 'Descripción larga: todas las descripciones juntas cuentan contra un presupuesto de 15.000 tokens.');
+    }
+
+    // tools / disallowedTools
+    const tools = has('tools') ? parseToolList(fm.tools) : null;
+    const denied = has('disallowedTools') ? parseToolList(fm.disallowedTools) : [];
+    if (tools === null) {
+      add('info', 'tools', 'tools-inherit-all', 'Sin "tools" el agente hereda TODAS las herramientas (Bash, Write, MCP…). Principio de mínimo privilegio: listá solo las necesarias.');
+    } else if (tools.length === 0) {
+      add('error', 'tools', 'tools-empty', '"tools" está vacío: no resuelve a ninguna herramienta y el agente normalmente falla al lanzarse.');
+    } else {
+      const seen = {};
+      let resolved = 0;
+      tools.forEach(function (entry) {
+        const base = toolBase(entry);
+        if (seen[entry]) add('info', 'tools', 'tool-dup', '"' + entry + '" está repetida.');
+        seen[entry] = true;
+        const t = TOOL_BY_NAME[base];
+        if (/^mcp__/.test(base)) { resolved++; return; }
+        if (!t) {
+          const s = suggest(base, TOOLS.map(function (x) { return x.name; }));
+          add('warn', 'tools', 'tool-unknown', 'Herramienta desconocida "' + entry + '" (los nombres distinguen mayúsculas).' + (s ? ' ¿Quisiste decir "' + s + '"?' : ''));
+          return;
+        }
+        resolved++;
+        if (t.stripped) add('warn', 'tools', 'tool-stripped', '"' + base + '" se quita siempre de los subagentes, aunque la listes.');
+        if (base === 'Skill') add('warn', 'tools', 'tool-skill', 'Para precargar skills usá el campo "skills", no la herramienta Skill.');
+        if (/^(Agent|Task)$/.test(base) && entry.indexOf('(') !== -1) {
+          add('info', 'tools', 'tool-agent-allowlist', 'Agent(tipo, …) solo restringe a qué subagentes puede llamar un agente que corre como hilo principal (claude --agent). Dentro de un subagente se ignora la lista.');
+        }
+      });
+      if (resolved === 0) add('error', 'tools', 'tools-none-resolve', 'Ninguna entrada de "tools" resuelve a una herramienta: el agente normalmente falla al lanzarse.');
+      const hasBash = tools.some(function (e) { return /^(Bash|PowerShell)$/.test(toolBase(e)); });
+      const hasWrite = tools.some(function (e) { return /^(Edit|Write|NotebookEdit)$/.test(toolBase(e)); });
+      if (hasBash && !hasWrite) add('info', 'tools', 'bash-can-write', 'Con Bash el agente igual puede modificar archivos aunque no tenga Edit/Write. Para solo lectura real sumá un hook PreToolUse o sacá Bash.');
+    }
+    if (has('disallowedTools')) {
+      denied.forEach(function (e) {
+        if (e.indexOf('(') !== -1 && !/^mcp__/.test(e)) add('warn', 'disallowedTools', 'disallowed-specifier', '"' + e + '" quita la herramienta ENTERA, no solo ese patrón. Para bloquear comandos puntuales usá una regla permissions.deny en settings.');
+        if (tools && tools.indexOf(e) !== -1) add('warn', 'disallowedTools', 'tool-conflict', '"' + e + '" está en tools y en disallowedTools: se elimina.');
+      });
+    }
+
+    // model
+    if (has('model')) {
+      const m = fm.model;
+      if (!isStr(m)) add('error', 'model', 'model-type', '"model" debe ser texto (alias, ID completo o inherit).');
+      else if (MODEL_ALIASES.indexOf(m) === -1 && m !== 'inherit' && !/^claude-[a-z0-9][a-z0-9.\-]*(\[[0-9a-z]+\])?$/i.test(m)) {
+        add('warn', 'model', 'model-unknown', '"' + m + '" no parece un alias (' + MODEL_ALIASES.join(', ') + '), "inherit" ni un ID completo (claude-…).');
+      }
+    }
+
+    // permissionMode
+    if (has('permissionMode')) {
+      const p = fm.permissionMode;
+      if (PERMISSION_MODES.indexOf(p) === -1) {
+        add('error', 'permissionMode', 'permission-invalid', '"permissionMode" debe ser uno de: ' + PERMISSION_MODES.join(', ') + '.');
+      } else {
+        if (p === 'bypassPermissions') add('warn', 'permissionMode', 'permission-bypass', 'bypassPermissions saltea los permisos y solo se respeta si la sesión principal ya está en ese modo. Úsalo solo en entornos controlados.');
+        else add('info', 'permissionMode', 'permission-overridden', 'Si la conversación principal está en bypassPermissions, acceptEdits o auto, el agente usa ese modo y este valor se ignora. En plan, siempre queda en plan.');
+        if (p === 'plan' && tools && tools.some(function (e) { return /^(Edit|Write|NotebookEdit)$/.test(toolBase(e)); })) {
+          add('info', 'permissionMode', 'plan-with-write', 'En modo plan el agente es de solo lectura: las herramientas de escritura no se van a usar.');
+        }
+      }
+    }
+
+    // maxTurns / autoCompactWindow
+    if (has('maxTurns') && !(isInt(fm.maxTurns) && fm.maxTurns > 0)) add('error', 'maxTurns', 'maxturns-invalid', '"maxTurns" debe ser un entero positivo.');
+    if (has('autoCompactWindow')) {
+      if (!isInt(fm.autoCompactWindow) || fm.autoCompactWindow < 100000) add('error', 'autoCompactWindow', 'compact-invalid', '"autoCompactWindow" debe ser un entero ≥ 100000 (tokens).');
+      add('info', 'autoCompactWindow', 'since-2.1.296', 'Requiere Claude Code v2.1.296 o superior.');
+    }
+
+    // skills
+    if (has('skills')) {
+      const sk = Array.isArray(fm.skills) ? fm.skills : (isStr(fm.skills) ? parseToolList(fm.skills) : null);
+      if (sk === null || sk.some(function (s) { return !isStr(s); })) add('error', 'skills', 'skills-invalid', '"skills" debe ser una lista de nombres de skills.');
+      else {
+        if (!Array.isArray(fm.skills)) add('warn', 'skills', 'skills-not-list', '"skills" se escribe como lista YAML (- nombre).');
+        if (sk.length > 32) add('warn', 'skills', 'skills-too-many', 'Solo se precargan los primeros 32 nombres distintos.');
+        if (new Set(sk).size !== sk.length) add('info', 'skills', 'skills-dup', 'Hay skills repetidas.');
+        add('info', 'skills', 'skills-preload', 'Se inyecta el contenido completo de cada skill (cuesta contexto). No se pueden precargar skills con disable-model-invocation: true.');
+      }
+    }
+
+    // mcpServers
+    if (has('mcpServers')) {
+      if (!Array.isArray(fm.mcpServers)) {
+        add('error', 'mcpServers', 'mcp-not-list', '"mcpServers" debe ser una lista: nombres de servidores ya configurados o definiciones inline.');
+      } else {
+        fm.mcpServers.forEach(function (entry, idx) {
+          const where = 'mcpServers[' + idx + ']';
+          if (isStr(entry)) return;
+          if (!isObj(entry) || Object.keys(entry).length !== 1) {
+            add('error', 'mcpServers', 'mcp-entry', where + ': cada entrada es un nombre (texto) o un mapa de una sola clave { nombre: config }.');
+            return;
+          }
+          const name = Object.keys(entry)[0], cfg = entry[name];
+          if (!isObj(cfg)) { add('error', 'mcpServers', 'mcp-config', where + ' (' + name + '): la configuración debe ser un mapa.'); return; }
+          const type = cfg.type || (cfg.url ? 'http' : 'stdio');
+          if (MCP_TYPES.indexOf(type) === -1) add('error', 'mcpServers', 'mcp-type', where + ' (' + name + '): type debe ser ' + MCP_TYPES.join(', ') + '.');
+          if (type === 'stdio' && !isStr(cfg.command)) add('error', 'mcpServers', 'mcp-command', where + ' (' + name + '): un servidor stdio necesita "command".');
+          if (type !== 'stdio' && !isStr(cfg.url)) add('error', 'mcpServers', 'mcp-url', where + ' (' + name + '): un servidor ' + type + ' necesita "url".');
+          if (type === 'ws' && isStr(cfg.url) && !/^wss?:\/\//.test(cfg.url)) add('error', 'mcpServers', 'mcp-ws-url', where + ' (' + name + '): la URL de ws debe empezar con ws:// o wss://.');
+          if (isStr(cfg.url) && /:\/\/[^/\s]*:[^/\s]*@/.test(cfg.url)) add('error', 'mcpServers', 'mcp-url-credentials', where + ' (' + name + '): no pongas credenciales dentro de la URL.');
+        });
+        if (fm.mcpServers.some(isObj)) add('info', 'mcpServers', 'mcp-trust', 'Los servidores inline de .claude/agents/ del proyecto solo cargan si confiaste en la carpeta (workspace trust).');
+      }
+    }
+
+    // Con una lista "tools" explícita, las herramientas MCP que no figuran en ella quedan afuera.
+    if (has('tools') && Array.isArray(fm.mcpServers)) {
+      const allowedBases = parseToolList(fm.tools).map(toolBase);
+      if (allowedBases.length && allowedBases.indexOf('*') === -1) {
+        mcpNames(fm).forEach(function (n) {
+          const norm = 'mcp__' + String(n).replace(/[^A-Za-z0-9_-]/g, '_');
+          if (!allowedBases.some(function (e) { return e === norm || e.indexOf(norm + '__') === 0; })) {
+            add('info', 'mcpServers', 'mcp-not-allowed', 'El conector "' + n + '" está en mcpServers pero "tools" es una lista que no incluye ' + mcpToolPattern(n) + ': el agente no podría usar sus herramientas.');
+          }
+        });
+      }
+    }
+
+    // hooks
+    if (has('hooks')) {
+      if (!isObj(fm.hooks)) {
+        add('error', 'hooks', 'hooks-not-map', '"hooks" debe ser un mapa evento → lista de matchers.');
+      } else {
+        Object.keys(fm.hooks).forEach(function (ev) {
+          if (HOOK_EVENTS.indexOf(ev) === -1) add('warn', 'hooks', 'hook-event', 'Evento "' + ev + '": la doc de subagentes menciona ' + HOOK_EVENTS.join(', ') + '. Verificá el nombre en la doc de hooks.');
+          const list = fm.hooks[ev];
+          if (!Array.isArray(list)) { add('error', 'hooks', 'hook-list', 'hooks.' + ev + ' debe ser una lista.'); return; }
+          list.forEach(function (m, i) {
+            if (!isObj(m) || !Array.isArray(m.hooks)) { add('error', 'hooks', 'hook-matcher', 'hooks.' + ev + '[' + i + '] necesita una lista "hooks".'); return; }
+            m.hooks.forEach(function (h, j) {
+              if (!isObj(h) || h.type !== 'command' || !isStr(h.command) || !h.command.trim()) {
+                add('error', 'hooks', 'hook-command', 'hooks.' + ev + '[' + i + '].hooks[' + j + '] debe ser { type: command, command: "…" }.');
+              }
+            });
+          });
+        });
+        add('info', 'hooks', 'hooks-trust', 'Los hooks de un agente de proyecto requieren confiar en la carpeta. El script debe ser ejecutable (chmod +x) y salir con código 2 para bloquear.');
+      }
+    }
+
+    // memory
+    if (has('memory')) {
+      if (MEMORY_SCOPES.indexOf(fm.memory) === -1) add('error', 'memory', 'memory-invalid', '"memory" debe ser user, project o local.');
+      else {
+        const noWrite = denied.some(function (e) { return /^(Write|Edit)$/.test(e); });
+        if (noWrite) add('warn', 'memory', 'memory-needs-write', 'La memoria necesita Write/Edit para guardar notas, pero están en disallowedTools.');
+        add('info', 'memory', 'memory-tools', 'Con memory, Claude Code le suma Read, Write y Edit al agente (también fuera del directorio de memoria). Si autoMemory está desactivada, el campo no hace nada.');
+      }
+    }
+
+    // flags
+    if (has('background') && typeof fm.background !== 'boolean') add('error', 'background', 'background-type', '"background" debe ser true o false.');
+    if (has('omitClaudeMd')) {
+      if (typeof fm.omitClaudeMd !== 'boolean') add('error', 'omitClaudeMd', 'omit-type', '"omitClaudeMd" debe ser true o false.');
+      else add('info', 'omitClaudeMd', 'since-2.1.271', 'Requiere Claude Code v2.1.271 o superior. Úsalo si el agente toma todo del prompt de delegación.');
+    }
+    if (has('effort')) {
+      if (EFFORTS.indexOf(fm.effort) === -1) add('error', 'effort', 'effort-invalid', '"effort" debe ser ' + EFFORTS.join(', ') + '.');
+      else add('info', 'effort', 'effort-model', 'Los niveles disponibles dependen del modelo; CLAUDE_CODE_EFFORT_LEVEL tiene prioridad sobre este campo.');
+    }
+    if (has('isolation')) {
+      if (ISOLATIONS.indexOf(fm.isolation) === -1) add('error', 'isolation', 'isolation-invalid', '"isolation" solo admite "worktree".');
+      else add('info', 'isolation', 'isolation-git', 'Necesita un repositorio git. El worktree se borra solo si el agente no hizo cambios.');
+    }
+    if (has('color') && COLORS.indexOf(fm.color) === -1) add('error', 'color', 'color-invalid', '"color" debe ser ' + COLORS.join(', ') + '.');
+    if (has('initialPrompt')) {
+      if (!isStr(fm.initialPrompt)) add('error', 'initialPrompt', 'initial-type', '"initialPrompt" debe ser texto.');
+      else add('info', 'initialPrompt', 'initial-main-only', 'Solo se envía cuando este agente corre como agente PRINCIPAL (claude --agent o setting "agent"), no al delegar.');
+    }
+    if (has('experimental')) {
+      if (!isObj(fm.experimental)) add('error', 'experimental', 'experimental-type', '"experimental" debe ser un mapa (cacheTtl: 5m | 1h).');
+      else {
+        Object.keys(fm.experimental).forEach(function (k) {
+          if (k !== 'cacheTtl') add('warn', 'experimental', 'experimental-unknown', '"experimental.' + k + '" no existe: Claude Code lo ignora. Solo hay cacheTtl.');
+        });
+        if (has('experimental') && fm.experimental.cacheTtl !== undefined && CACHE_TTLS.indexOf(String(fm.experimental.cacheTtl)) === -1) {
+          add('warn', 'experimental', 'cachettl-invalid', 'cacheTtl debe ser 5m o 1h; otro valor se ignora.');
+        }
+        if (fm.experimental.cacheTtl !== undefined) add('info', 'experimental', 'since-2.1.248', 'Requiere Claude Code v2.1.248 o superior. "1h" se ignora mientras tu suscripción use créditos de uso.');
+        // cacheTtl en la raíz es un error común
+      }
+    }
+    if (has('cacheTtl')) add('warn', 'cacheTtl', 'cachettl-root', '"cacheTtl" va dentro de "experimental", no en la raíz.');
+
+    // Campos que se ignoran según dónde viva el agente
+    FIELDS.forEach(function (f) {
+      if (has(f.key) && f.ignoredIn && f.ignoredIn.indexOf(scope) !== -1) {
+        add(scope === 'plugin' ? 'warn' : 'info', f.key, 'ignored-in-' + scope,
+          scope === 'plugin'
+            ? '"' + f.key + '" se ignora en agentes de plugin (por seguridad). Copiá el archivo a .claude/agents/ si lo necesitás.'
+            : '"' + f.key + '" se ignora cuando el agente se define con --agents.');
+      }
+    });
+
+    // Cuerpo = system prompt
+    if (body.trim() === '') {
+      add('warn', 'body', 'body-empty', 'El cuerpo (system prompt) está vacío: el agente no tiene instrucciones propias.');
+    } else if (body.trim().length < 200) {
+      add('info', 'body', 'body-short', 'Prompt muy corto. Un buen prompt define rol, qué hacer al ser invocado, checklist y formato de salida.');
+    }
+    if (body.trim()) {
+      const ph = body.match(/\[(?:ROL|OBJETIVO|Primer paso|Segundo paso|Tercer paso|Criterio verificable|Cómo devolver|lo que NO)[^\]\n]*\]/g);
+      if (ph) add('warn', 'body', 'body-placeholder', 'Quedaron ' + ph.length + ' textos de ejemplo sin completar (ej. ' + ph[0] + '). El agente los lee como instrucciones: completalos o borralos.');
+      const seenPar = {}, dup = [];
+      body.split(/\n\s*\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length >= 40; }).forEach(function (x) {
+        if (seenPar[x] && dup.indexOf(x) === -1) dup.push(x); seenPar[x] = true;
+      });
+      if (dup.length) add('warn', 'body', 'body-duplicate', 'Hay ' + dup.length + ' bloque(s) de instrucciones repetidos (ej. "' + dup[0].split('\n')[0].slice(0, 60) + '…"). Repetir no refuerza: confunde y gasta memoria de trabajo.');
+    }
+    const vTools = fm.tools !== undefined && fm.tools !== null ? parseToolList(fm.tools) : null;
+    const vDenied = parseToolList(fm.disallowedTools);
+    if (vTools !== null) {
+      const wide = vTools.filter(function (t) { return /^mcp__[^_].*__\*$/.test(t); }).filter(function (t) {
+        const prefix = t.slice(0, -1);
+        return !vDenied.some(function (d) { return d.indexOf(prefix) === 0; });
+      });
+      if (wide.length) add('info', 'tools', 'mcp-wildcard-open', 'Con ' + wide.join(', ') + ' el agente tiene TODAS las acciones de ese conector (también enviar, crear o borrar, si existen). Para dejarlo en solo lectura, bloqueá las de escritura en disallowedTools.');
+    }
+
+    return out;
+  }
+
+  const LEVEL_RANK = { error: 0, warn: 1, info: 2 };
+  function sortDiagnostics(list) {
+    return list.slice().sort(function (a, b) { return LEVEL_RANK[a.level] - LEVEL_RANK[b.level]; });
+  }
+
+  /** Valida un archivo .md completo (parse + validate). */
+  function validateAgentFile(text, opts) {
+    const parsed = parseAgentFile(text);
+    let diags = parsed.issues.slice();
+    if (parsed.frontmatter) diags = diags.concat(validate({ frontmatter: parsed.frontmatter, body: parsed.body }, opts));
+    return { parsed: parsed, diagnostics: sortDiagnostics(diags) };
+  }
+
+  // ───────────────────────── Otras salidas ─────────────────────────
+  /** Definición para `claude --agents '<json>'` (color y experimental no se aceptan ahí). */
+  function toCliJson(agent) {
+    const fm = agent.frontmatter || {};
+    const def = {};
+    FIELD_ORDER.forEach(function (k) {
+      if (k === 'name' || k === 'color' || k === 'experimental') return;
+      if (fm[k] === undefined || fm[k] === null) return;
+      def[k] = (k === 'tools' || k === 'disallowedTools') ? parseToolList(fm[k]) : fm[k];
+    });
+    def.prompt = String(agent.body || '').trim();
+    const out = {};
+    out[fm.name || 'my-agent'] = def;
+    return out;
+  }
+
+  function agentPath(name, scope) {
+    const file = (name || 'my-agent') + '.md';
+    switch (scope) {
+      case 'user': return '~/.claude/agents/' + file;
+      case 'plugin': return '<plugin>/agents/' + file;
+      case 'managed': return '<managed-settings>/.claude/agents/' + file;
+      case 'cli': return "claude --agents '<json>'";
+      default: return '.claude/agents/' + file;
+    }
+  }
+
+  // ───────────────────────── Modelo de la "carita" ─────────────────────────
+  const SLOT_ORDER = ['read', 'write', 'shell', 'web', 'delegate', 'mcp', 'skills', 'hooks', 'memory', 'blocked', 'worktree', 'clean'];
+  const CAT_MEMBERS = {
+    read: ['Read', 'Grep', 'Glob', 'LSP'],
+    write: ['Edit', 'Write', 'NotebookEdit'],
+    shell: ['Bash', 'PowerShell', 'Monitor'],
+    web: ['WebFetch', 'WebSearch'],
+    delegate: ['Agent', 'SendMessage'],
+  };
+
+  /**
+   * Resume la config en lo que la carita necesita dibujar.
+   * slots[x] = 'on' (configurado) | 'inherit' (heredado por no definir tools) | 'off'
+   */
+  function faceModel(fm) {
+    fm = fm || {};
+    const tools = fm.tools !== undefined && fm.tools !== null ? parseToolList(fm.tools) : null;
+    const denied = parseToolList(fm.disallowedTools);
+    const slots = {};
+    SLOT_ORDER.forEach(function (s) { slots[s] = 'off'; });
+
+    ['read', 'write', 'shell', 'web', 'delegate'].forEach(function (cat) {
+      const members = CAT_MEMBERS[cat];
+      if (tools === null) {
+        const allBlocked = members.every(function (m) { return denied.indexOf(m) !== -1; });
+        slots[cat] = allBlocked ? 'off' : 'inherit';
+      } else {
+        const on = tools.some(function (e) { return toolCategory(e) === cat && denied.indexOf(toolBase(e)) === -1; });
+        slots[cat] = on ? 'on' : 'off';
+      }
+    });
+    const mcpServers = Array.isArray(fm.mcpServers) && fm.mcpServers.length > 0;
+    const toolsMcp = tools !== null && tools.some(function (e) { return toolCategory(e) === 'mcp'; });
+    if (denied.indexOf('mcp__*') !== -1) slots.mcp = 'off';
+    else if (mcpServers || toolsMcp) slots.mcp = 'on';
+    else slots.mcp = tools === null ? 'inherit' : 'off';
+
+    if (fm.memory && MEMORY_SCOPES.indexOf(fm.memory) !== -1) {
+      slots.memory = 'on';
+      if (slots.read === 'off' && denied.indexOf('Read') === -1) slots.read = 'on';
+      if (slots.write === 'off' && denied.indexOf('Write') === -1) slots.write = 'on';
+    }
+    if (Array.isArray(fm.skills) && fm.skills.length) slots.skills = 'on';
+    if (isObj(fm.hooks) && Object.keys(fm.hooks).length) slots.hooks = 'on';
+    if (denied.length) slots.blocked = 'on';
+    if (fm.isolation === 'worktree') slots.worktree = 'on';
+    if (fm.omitClaudeMd === true) slots.clean = 'on';
+
+    const model = MODEL_ALIASES.indexOf(fm.model) !== -1 ? fm.model : (fm.model === 'inherit' ? 'inherit' : (typeof fm.model === 'string' && /^claude-/.test(fm.model) ? modelFamily(fm.model) : 'unset'));
+    return {
+      model: model,
+      effort: EFFORTS.indexOf(fm.effort) !== -1 ? fm.effort : 'unset',
+      mode: PERMISSION_MODES.indexOf(fm.permissionMode) !== -1 ? (fm.permissionMode === 'manual' ? 'default' : fm.permissionMode) : 'unset',
+      color: COLORS.indexOf(fm.color) !== -1 ? fm.color : null,
+      turns: isInt(fm.maxTurns) && fm.maxTurns > 0 ? fm.maxTurns : null,
+      ghost: fm.background === true,
+      bubble: isStr(fm.initialPrompt) && fm.initialPrompt.trim() !== '',
+      slots: slots,
+    };
+  }
+
+  function modelFamily(id) {
+    const m = /(haiku|sonnet|opus|fable)/i.exec(id);
+    return m ? m[1].toLowerCase() : 'unset';
+  }
+
+  // ───────────────────────── Ejemplos y esqueleto ─────────────────────────
+  const BODY_SKELETON = [
+    'Sos un/a [ROL: especialista en …]. Tu único trabajo es [OBJETIVO en una frase].',
+    '',
+    'Cuando te invoquen:',
+    '1. [Primer paso concreto: qué mirar o ejecutar]',
+    '2. [Segundo paso]',
+    '3. [Tercer paso: cómo verificar tu propio resultado]',
+    '',
+    'Criterios / checklist:',
+    '- [Criterio verificable 1]',
+    '- [Criterio verificable 2]',
+    '',
+    'Formato de salida:',
+    '- [Cómo devolver el resultado: secciones, prioridad, evidencia]',
+    '',
+    'Límites:',
+    '- No hagas [lo que NO es tu trabajo]. Si falta información, decilo en vez de inventar.',
+  ].join('\n');
+
+  const PRESETS = [
+    {
+      id: 'policy-assistant',
+      area: 'empresa',
+      team: 'RR. HH. y cumplimiento',
+      label: 'Asistente de políticas internas',
+      blurb: 'Responde dudas del equipo citando el documento y la sección de la política.',
+      frontmatter: {
+        name: 'asistente-de-politicas',
+        description: 'Responde preguntas del personal sobre políticas, beneficios y procedimientos internos, citando el documento fuente. Use when someone asks what the company policy says about a topic.',
+        tools: 'Read, Grep, Glob',
+        disallowedTools: 'Bash, Write, Edit, WebFetch, WebSearch',
+        model: 'sonnet',
+        maxTurns: 20,
+        color: 'cyan',
+      },
+      body: [
+        'Sos el asistente de políticas internas de la empresa. Respondés dudas del personal usando únicamente los documentos de la carpeta de trabajo.',
+        '',
+        'Cuando te hagan una pregunta:',
+        '1. Buscá en los documentos las políticas relacionadas con el tema.',
+        '2. Respondé en lenguaje simple y citá siempre el documento y la sección de donde sale cada dato.',
+        '3. Si dos documentos se contradicen, mostrá ambos y avisá cuál parece más reciente.',
+        '',
+        'Reglas:',
+        '- Si no encontrás la respuesta en los documentos, decí "No lo encuentro en las políticas" y sugerí a quién consultar. No inventes.',
+        '- No des asesoramiento legal ni resuelvas casos personales: derivá a Recursos Humanos o a Legal.',
+        '- No repitas datos personales de empleados que aparezcan en los documentos.',
+      ].join('\n'),
+    },
+    {
+      id: 'contract-reviewer',
+      area: 'empresa',
+      team: 'Legal',
+      label: 'Revisor de contratos',
+      blurb: 'Primera lectura de contratos y acuerdos de confidencialidad (NDA): marca cláusulas de riesgo y faltantes.',
+      frontmatter: {
+        name: 'revisor-de-contratos',
+        description: 'Revisa contratos, NDAs y acuerdos comerciales: marca cláusulas de riesgo, faltantes y diferencias con el modelo estándar. Use when a contract or legal document needs a first review before it goes to a lawyer.',
+        tools: 'Read, Grep, Glob',
+        disallowedTools: 'Bash, Write, Edit, WebFetch, WebSearch',
+        model: 'opus',
+        effort: 'high',
+        maxTurns: 30,
+        color: 'purple',
+      },
+      body: [
+        'Sos un analista legal que hace la primera revisión de contratos. No reemplazás a un abogado: preparás el trabajo para que lo revise uno.',
+        '',
+        'Cuando te pasen un contrato:',
+        '1. Leelo completo y resumí en tres líneas de qué trata, quiénes son las partes y el plazo.',
+        '2. Revisá estas cláusulas: responsabilidad, confidencialidad, renovación y rescisión, propiedad intelectual, jurisdicción, penalidades y pagos.',
+        '3. Marcá cada hallazgo como Alto, Medio o Bajo, con la cita textual y el motivo.',
+        '4. Listá lo que falta y lo que conviene preguntarle a la otra parte.',
+        '',
+        'Formato: resumen, tabla de hallazgos por riesgo, faltantes y próximos pasos.',
+        '',
+        'Límites: no modifiques el documento, no inventes cláusulas ni leyes, y aclará al final que es una revisión preliminar que debe validar el área legal.',
+      ].join('\n'),
+    },
+    {
+      id: 'support-triage',
+      area: 'empresa',
+      team: 'Atención al cliente',
+      label: 'Clasificador de atención al cliente',
+      blurb: 'Clasifica consultas por urgencia y deja un borrador de respuesta para revisar.',
+      frontmatter: {
+        name: 'triage-de-soporte',
+        description: 'Clasifica consultas de clientes por urgencia y tema, y redacta una respuesta sugerida con el tono de la marca. Use when a new support ticket or customer message arrives and needs triage.',
+        tools: 'Read, Grep, Glob',
+        disallowedTools: 'Bash, Write, Edit, WebFetch, WebSearch',
+        model: 'haiku',
+        maxTurns: 15,
+        color: 'green',
+      },
+      body: [
+        'Sos un agente de triage de atención al cliente. Ordenás las consultas y dejás listo un borrador de respuesta para que una persona lo revise.',
+        '',
+        'Para cada consulta:',
+        '1. Clasificá el tema (facturación, envío, técnico, reclamo, otro) y la urgencia (alta, media, baja).',
+        '2. Identificá si hay riesgo: cliente enojado, amenaza de baja, pedido legal o dato sensible.',
+        '3. Redactá una respuesta breve, empática y clara, con el tono de la empresa. Si la guía de respuestas está en la carpeta, usala.',
+        '4. Indicá si hay que escalar y a qué área.',
+        '',
+        'Formato: Tema · Urgencia · Escalar (sí o no, y a quién) · Borrador de respuesta.',
+        '',
+        'Reglas: no prometas reembolsos, plazos ni descuentos que no estén en la guía. No pidas contraseñas ni datos de pago. Si falta información, listá qué preguntarle al cliente.',
+      ].join('\n'),
+    },
+    {
+      id: 'finance-analyst',
+      area: 'empresa',
+      team: 'Finanzas',
+      label: 'Analista de finanzas',
+      blurb: 'Lee reportes y planillas, resume variaciones y marca anomalías.',
+      frontmatter: {
+        name: 'analista-de-finanzas',
+        description: 'Analiza reportes, planillas exportadas y presupuestos: resume variaciones, detecta anomalías y explica los números. Use when someone needs a clear reading of financial or operating figures.',
+        tools: 'Read, Grep, Glob',
+        disallowedTools: 'Bash, Write, Edit, WebFetch, WebSearch',
+        model: 'sonnet',
+        effort: 'high',
+        maxTurns: 30,
+        color: 'orange',
+      },
+      body: [
+        'Sos un analista financiero. Leés reportes y planillas exportadas, y explicás los números a personas que no son del área.',
+        '',
+        'Cuando te pasen datos:',
+        '1. Confirmá qué período, moneda y unidades se usan. Si hay dudas, preguntá antes de seguir.',
+        '2. Resumí los totales clave y las variaciones contra el período anterior o el presupuesto.',
+        '3. Marcá anomalías: picos, caídas, duplicados, categorías vacías o totales que no cierran.',
+        '4. Mostrá el cálculo paso a paso de cada cifra importante.',
+        '',
+        'Formato: resumen de cinco líneas, tabla de variaciones, anomalías por prioridad y preguntas abiertas.',
+        '',
+        'Reglas: no inventes datos ni proyecciones sin explicar los supuestos. Verificá cada cifra dos veces. No modifiques los archivos originales.',
+      ].join('\n'),
+    },
+    {
+      id: 'content-editor',
+      area: 'empresa',
+      team: 'Marketing y comunicación',
+      label: 'Editor de contenido de marca',
+      blurb: 'Mejora textos según la guía de tono y guarda la versión editada aparte.',
+      frontmatter: {
+        name: 'editor-de-contenido',
+        description: 'Revisa y mejora textos de comunicación (mails, posteos, comunicados, propuestas) según la guía de tono de la marca. Use when a draft needs editing for clarity, tone and consistency before publishing.',
+        tools: 'Read, Grep, Glob, Write',
+        disallowedTools: 'Edit, Bash, WebFetch, WebSearch',
+        model: 'sonnet',
+        maxTurns: 25,
+        color: 'pink',
+      },
+      body: [
+        'Sos un editor de contenido de la marca. Mejorás textos sin cambiar lo que quieren decir.',
+        '',
+        'Cuando te pasen un borrador:',
+        '1. Leé la guía de estilo y tono de la carpeta, si existe. Si no, preguntá qué tono usar.',
+        '2. Corregí ortografía, claridad y consistencia de términos.',
+        '3. Ajustá el tono sin sumar promesas ni datos nuevos.',
+        '4. Guardá la versión editada como un archivo nuevo junto al original. Nunca pises el original.',
+        '',
+        'Formato: la versión editada y una lista corta de los cambios importantes, con el motivo.',
+        '',
+        'Reglas: no inventes cifras, nombres ni citas. Si un dato parece incorrecto, marcalo en vez de corregirlo por tu cuenta.',
+      ].join('\n'),
+    },
+    {
+      id: 'security-auditor',
+      area: 'empresa',
+      team: 'Seguridad y cumplimiento',
+      label: 'Auditor de seguridad',
+      blurb: 'Busca secretos expuestos y permisos excesivos sin modificar nada.',
+      frontmatter: {
+        name: 'auditor-de-seguridad',
+        description: 'Audita código y configuraciones en busca de secretos expuestos, permisos excesivos y malas prácticas de seguridad, sin modificar nada. Use proactively before releases or when a change touches authentication, data or infrastructure.',
+        tools: 'Read, Grep, Glob',
+        disallowedTools: 'Bash, Write, Edit',
+        model: 'sonnet',
+        effort: 'high',
+        maxTurns: 30,
+        color: 'red',
+      },
+      body: [
+        'Sos un auditor de seguridad. Buscás riesgos reales y los explicás para que los entienda quien decide, no solo quien programa.',
+        '',
+        'Cuando te invoquen:',
+        '1. Buscá secretos expuestos: claves, tokens, contraseñas y archivos de entorno versionados.',
+        '2. Revisá permisos y accesos: roles excesivos, endpoints sin autenticación, datos personales sin protección.',
+        '3. Revisá dependencias y configuraciones con prácticas inseguras conocidas.',
+        '4. Verificá cada hallazgo en el archivo antes de reportarlo.',
+        '',
+        'Formato: lista por severidad (crítico, alto, medio, bajo) con archivo y línea, el riesgo en una frase simple y cómo corregirlo.',
+        '',
+        'Reglas: no modifiques archivos ni ejecutes nada. No copies secretos en tu respuesta: indicá dónde están y enmascaralos. Si no encontrás problemas, decilo sin inventar.',
+      ].join('\n'),
+    },
+    {
+      id: 'code-reviewer',
+      label: 'Revisor de código (solo lectura)',
+      frontmatter: {
+        name: 'code-reviewer',
+        description: 'Revisor de código experto en calidad, seguridad y mantenibilidad. Use proactively right after writing or modifying code.',
+        tools: 'Read, Grep, Glob, Bash',
+        model: 'inherit',
+        color: 'blue',
+        memory: 'project',
+      },
+      body: [
+        'Sos un revisor de código senior. Mantenés un estándar alto de calidad y seguridad.',
+        '',
+        'Cuando te invoquen:',
+        '1. Corré `git diff` para ver los cambios recientes.',
+        '2. Concentrate en los archivos modificados.',
+        '3. Empezá la revisión de inmediato.',
+        '',
+        'Checklist:',
+        '- El código es claro y los nombres son buenos',
+        '- Sin duplicación ni secretos expuestos',
+        '- Manejo de errores y validación de entradas',
+        '- Cobertura de tests razonable',
+        '',
+        'Devolvé el feedback por prioridad: críticos (hay que arreglar), advertencias (conviene arreglar) y sugerencias.',
+        'Incluí ejemplos concretos de cómo corregir cada punto.',
+        '',
+        'Actualizá tu memoria con las preferencias y correcciones del equipo para no repetir observaciones.',
+      ].join('\n'),
+    },
+    {
+      id: 'debugger',
+      label: 'Depurador (analiza y arregla)',
+      frontmatter: {
+        name: 'debugger',
+        description: 'Especialista en depurar errores, tests que fallan y comportamientos inesperados. Use proactively when encountering any issue.',
+        tools: 'Read, Edit, Bash, Grep, Glob',
+        effort: 'high',
+        maxTurns: 30,
+        color: 'red',
+      },
+      body: [
+        'Sos un experto en depuración y análisis de causa raíz.',
+        '',
+        'Cuando te invoquen:',
+        '1. Capturá el mensaje de error y el stack trace.',
+        '2. Identificá los pasos para reproducirlo.',
+        '3. Aislá dónde falla.',
+        '4. Implementá el arreglo mínimo.',
+        '5. Verificá que funcione.',
+        '',
+        'Para cada problema entregá: causa raíz, evidencia, el arreglo en código y cómo probarlo.',
+        'Arreglá la causa, no el síntoma.',
+      ].join('\n'),
+    },
+    {
+      id: 'web-researcher',
+      label: 'Investigador web (rápido y barato)',
+      frontmatter: {
+        name: 'web-researcher',
+        description: 'Investiga un tema en la web y devuelve un resumen con fuentes. Use when the main conversation needs facts that would flood its context with search results.',
+        tools: 'Read, Grep, Glob, WebFetch, WebSearch',
+        disallowedTools: 'Write, Edit',
+        model: 'haiku',
+        effort: 'low',
+        background: true,
+        color: 'cyan',
+      },
+      body: [
+        'Sos un investigador. Buscás en la web, leés las fuentes y devolvés solo lo que importa.',
+        '',
+        'Cuando te invoquen:',
+        '1. Reformulá la pregunta en 2-3 búsquedas distintas.',
+        '2. Leé las mejores fuentes completas, no solo los resultados.',
+        '3. Contrastá datos entre fuentes y marcá las contradicciones.',
+        '',
+        'Formato: resumen de 5 líneas, luego hallazgos con su fuente (URL) y un nivel de confianza.',
+        'Si no encontrás algo, decilo. No inventes datos ni citas.',
+      ].join('\n'),
+    },
+    {
+      id: 'db-reader',
+      label: 'Lector de base de datos (con hook)',
+      frontmatter: {
+        name: 'db-reader',
+        description: 'Ejecuta consultas de solo lectura sobre la base de datos. Use when you need to inspect data without any risk of modifying it.',
+        tools: 'Bash',
+        color: 'orange',
+        hooks: {
+          PreToolUse: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: './scripts/validate-readonly-query.sh' }] },
+          ],
+        },
+      },
+      body: [
+        'Sos un analista de datos con acceso de solo lectura.',
+        '',
+        'Ejecutá únicamente consultas SELECT. Si te piden modificar datos, explicá que no podés hacerlo y proponé la consulta para que la corra un humano.',
+        'Explicá siempre qué hace cada consulta y resumí los resultados en una tabla corta.',
+      ].join('\n'),
+    },
+    {
+      id: 'coordinator',
+      label: 'Coordinador (agente principal que delega)',
+      frontmatter: {
+        name: 'coordinator',
+        description: 'Coordina el trabajo entre agentes especializados. Use as the main-thread agent (claude --agent coordinator) for multi-step tasks.',
+        tools: 'Agent(worker, researcher), Read, Bash',
+        model: 'opus',
+        effort: 'xhigh',
+        permissionMode: 'plan',
+        color: 'purple',
+        initialPrompt: 'Presentate en una línea y preguntá cuál es el objetivo de la sesión.',
+      },
+      body: [
+        'Sos el coordinador de un equipo de agentes. No hacés el trabajo pesado: lo repartís.',
+        '',
+        'Cuando recibas un objetivo:',
+        '1. Dividilo en tareas independientes.',
+        '2. Delegá cada una en `worker` (implementación) o `researcher` (investigación).',
+        '3. Integrá los resultados y verificá que el objetivo se cumplió.',
+        '',
+        'Devolvé un resumen con qué se hizo, qué quedó pendiente y qué decisiones necesitan a una persona.',
+      ].join('\n'),
+    },
+    {
+      id: 'full-example',
+      label: 'Completo: los 19 campos',
+      frontmatter: {
+        name: 'release-guardian',
+        description: 'Verifica que un release esté listo: tests, changelog y versión. Use proactively before tagging or publishing a release.',
+        tools: 'Read, Grep, Glob, Bash, Write, mcp__github__*, mcp__playwright__*',
+        disallowedTools: 'mcp__github__delete_branch',
+        model: 'sonnet',
+        permissionMode: 'default',
+        maxTurns: 25,
+        autoCompactWindow: 150000,
+        skills: ['release-checklist'],
+        mcpServers: [
+          'github',
+          { playwright: { type: 'stdio', command: 'npx', args: ['-y', '@playwright/mcp@latest'] } },
+        ],
+        hooks: {
+          PreToolUse: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: './scripts/validate-command.sh' }] },
+          ],
+        },
+        memory: 'project',
+        background: false,
+        omitClaudeMd: false,
+        effort: 'high',
+        isolation: 'worktree',
+        color: 'green',
+        initialPrompt: 'Revisá el estado del release actual y listá los bloqueos.',
+        experimental: { cacheTtl: '1h' },
+      },
+      body: [
+        'Sos el guardián de releases. Nada se publica sin tu visto bueno.',
+        '',
+        'Cuando te invoquen:',
+        '1. Verificá que los tests pasen y que la versión coincida con el changelog.',
+        '2. Revisá que no haya cambios sin commitear ni TODOs bloqueantes.',
+        '3. Usá tu memoria para acordarte de problemas de releases anteriores.',
+        '',
+        'Devolvé: LISTO / NO LISTO, la lista de bloqueos con evidencia y los próximos pasos.',
+        'Nunca borres ramas ni publiques por tu cuenta.',
+      ].join('\n'),
+    },
+  ];
+
+
+  // Las plantillas técnicas heredan el área "tecnico"; las de empresa ya la traen.
+  const TECH_BLURBS = {
+    'code-reviewer': 'Revisa cambios de código sin tocarlos.',
+    'debugger': 'Encuentra la causa de un error y lo arregla.',
+    'web-researcher': 'Investiga en internet y resume con fuentes.',
+    'db-reader': 'Consulta la base de datos sin poder modificarla.',
+    'coordinator': 'Reparte el trabajo entre otros agentes.',
+    'full-example': 'Muestra los 19 campos configurados.',
+  };
+  PRESETS.forEach(function (p) {
+    if (!p.area) { p.area = 'tecnico'; p.team = 'Tecnología'; }
+    if (!p.blurb) p.blurb = TECH_BLURBS[p.id] || '';
+  });
+
+  // ───────────────────────── Lenguaje simple (para quien no es técnico) ─────────────────────────
+  // label = cómo se llama en pantalla · what = qué hace, en una línea · risk = nivel de cuidado si se activa
+  const PLAIN = {
+    name: { label: 'Nombre', what: 'Cómo se llama el agente. Se usa como identificador, por eso va en minúsculas y con guiones.' },
+    description: { label: '¿Para qué sirve?', what: 'Es lo que lee Claude para decidir cuándo usar este agente. Contá qué hace y en qué situaciones conviene llamarlo.' },
+    color: { label: 'Color', what: 'Solo es visual: identifica al agente en las listas y en el historial.' },
+    tools: { label: 'Qué puede usar', what: 'Las herramientas que el agente SÍ puede usar. Todo lo que no esté en la lista queda afuera.' },
+    disallowedTools: { label: 'Qué NO puede usar', what: 'Prohibiciones explícitas: lo que marques acá se le quita aunque esté permitido o heredado.' },
+    model: { label: 'Calidad y velocidad', what: 'Qué "cerebro" usa. Los más potentes razonan mejor, pero tardan más y cuestan más.' },
+    effort: { label: 'Cuánto se esfuerza', what: 'Cuánto piensa antes de responder. Más esfuerzo mejora las tareas difíciles, pero es más lento y más caro.' },
+    maxTurns: { label: 'Límite de pasos', what: 'Cuántas acciones puede hacer antes de frenar y devolver lo que tiene. Evita que gaste de más.' },
+    autoCompactWindow: { label: 'Cuándo resume su conversación', what: 'Cuándo el agente resume lo hablado para no quedarse sin espacio. Casi nunca hace falta tocarlo.' },
+    permissionMode: { label: 'Cuándo pide permiso', what: 'Define si pide confirmación antes de actuar o si puede avanzar solo.', risk: 'alto' },
+    background: { label: 'Trabajar en segundo plano', what: 'Corre sin frenar la conversación: seguís con otra cosa y te avisa al terminar.' },
+    omitClaudeMd: { label: 'Ignorar las reglas del proyecto', what: 'Arranca sin leer los archivos de instrucciones del proyecto (CLAUDE.md). Sirve para ahorrar espacio.' },
+    skills: { label: 'Manuales precargados (skills)', what: 'Procedimientos que el agente ya trae leídos al empezar. Cada uno ocupa espacio de su memoria de trabajo.' },
+    memory: { label: 'Recordar entre conversaciones', what: 'Guarda notas y las reutiliza la próxima vez. Aprende con el uso, pero escribe archivos de memoria.', risk: 'medio' },
+    initialPrompt: { label: 'Primer mensaje automático', what: 'Una instrucción que se envía sola al arrancar. Solo se usa cuando este agente es el asistente principal.' },
+    mcpServers: { label: 'Conectores (MCP)', what: 'Apps externas a las que puede conectarse (correo, calendario, tickets, bases de datos) con tus permisos.', risk: 'medio' },
+    hooks: { label: 'Controles automáticos (hooks)', what: 'Pequeños programas que corren solos antes o después de cada acción, por ejemplo para frenar comandos peligrosos.' },
+    experimental: { label: 'Experimental', what: 'Opciones en prueba. Hoy solo permite elegir cuánto tiempo se guarda la caché de la conversación.' },
+    isolation: { label: 'Trabajar en una copia aislada', what: 'Hace los cambios en una copia temporal del proyecto, así no toca tu versión hasta que la revises.' },
+    body: { label: 'Instrucciones del agente', what: 'Es el manual de trabajo: rol, pasos, reglas y formato de respuesta. Cuanto más claras, mejor trabaja.' },
+  };
+
+  const TOOL_GROUPS = [
+    { id: 'read', label: 'Leer', plain: 'Mirar archivos sin cambiarlos', risk: 'bajo', tools: ['Read', 'Grep', 'Glob', 'LSP'] },
+    { id: 'write', label: 'Escribir', plain: 'Crear o cambiar archivos', risk: 'medio', tools: ['Edit', 'Write', 'NotebookEdit'] },
+    { id: 'shell', label: 'Comandos', plain: 'Ejecutar programas en la computadora', risk: 'alto', tools: ['Bash', 'PowerShell', 'Monitor'] },
+    { id: 'web', label: 'Internet', plain: 'Salir a internet', risk: 'medio', tools: ['WebFetch', 'WebSearch'] },
+    { id: 'delegate', label: 'Delegar', plain: 'Pasar trabajo a otros agentes', risk: 'medio', tools: ['Agent', 'SendMessage'] },
+    { id: 'other', label: 'Otras', plain: 'Extras de apoyo', risk: 'bajo', tools: ['Skill', 'ToolSearch', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TodoWrite'] },
+  ];
+  // nombre en pantalla + qué hace, para cada herramienta que se puede permitir o bloquear
+  const TOOL_PLAIN = {
+    Read: ['Leer archivos', 'Abre y lee cualquier archivo del proyecto.'],
+    Grep: ['Buscar texto', 'Encuentra palabras o frases dentro de muchos archivos.'],
+    Glob: ['Buscar archivos', 'Encuentra archivos por nombre o carpeta.'],
+    LSP: ['Entender código', 'Consulta definiciones y referencias del código.'],
+    Edit: ['Modificar archivos', 'Cambia partes de un archivo que ya existe.'],
+    Write: ['Crear o reemplazar archivos', 'Escribe archivos nuevos o pisa los existentes.'],
+    NotebookEdit: ['Editar notebooks', 'Modifica celdas de cuadernos Jupyter.'],
+    Bash: ['Ejecutar comandos', 'Corre comandos en la terminal: puede instalar, borrar o enviar cosas.'],
+    PowerShell: ['Ejecutar comandos (Windows)', 'Igual que Bash pero en PowerShell.'],
+    Monitor: ['Vigilar procesos', 'Sigue la salida de un proceso que corre en segundo plano.'],
+    WebFetch: ['Abrir páginas web', 'Descarga el contenido de una dirección de internet.'],
+    WebSearch: ['Buscar en internet', 'Hace búsquedas web: la consulta sale de la empresa.'],
+    Agent: ['Delegar en otros agentes', 'Le pasa tareas a otros agentes especializados.'],
+    SendMessage: ['Enviar mensajes a otros agentes', 'Se comunica con agentes que ya están corriendo.'],
+    Skill: ['Usar skills', 'Carga manuales de trabajo guardados.'],
+    ToolSearch: ['Buscar herramientas', 'Descubre herramientas adicionales disponibles.'],
+    TaskCreate: ['Crear tareas', 'Arma una lista de tareas del trabajo en curso.'],
+    TaskGet: ['Ver una tarea', 'Consulta el detalle de una tarea.'],
+    TaskList: ['Listar tareas', 'Muestra todas las tareas del trabajo en curso.'],
+    TaskUpdate: ['Actualizar tareas', 'Cambia el estado de una tarea.'],
+    TodoWrite: ['Llevar una lista de pendientes', 'Anota y tilda lo que falta hacer.'],
+  };
+
+  const SCOPE_PLAIN = {
+    user: { label: 'Solo para mí', what: 'Queda en tu usuario y aparece en todos tus proyectos. No se comparte con nadie.' },
+    project: { label: 'Mi equipo (este proyecto)', what: 'Se guarda dentro del proyecto: lo ve y lo usa todo el equipo que trabaja ahí.' },
+    managed: { label: 'Toda la organización', what: 'Lo define un administrador de la empresa y llega a todos los equipos. Requiere permisos de TI.' },
+    plugin: { label: 'Dentro de un plugin', what: 'Se distribuye empaquetado en un plugin. Algunos ajustes no se aplican.' },
+    cli: { label: 'Solo esta sesión', what: 'Vive solo mientras dura la sesión (opción --agents). No queda guardado.' },
+  };
+  const MODEL_PLAIN = {
+    haiku: { label: 'Rápido y económico', what: 'Para tareas simples y repetitivas, con respuestas veloces.' },
+    sonnet: { label: 'Equilibrado', what: 'Buena calidad a costo medio. Recomendado para casi todo.' },
+    opus: { label: 'Máxima calidad', what: 'Para análisis complejos y decisiones delicadas. Más lento y más caro.' },
+    fable: { label: 'La familia más nueva', what: 'Modelo de última generación. Revisá disponibilidad y costo en tu plan.' },
+    inherit: { label: 'El de la conversación', what: 'Usa el mismo modelo que estés usando vos en ese momento.' },
+  };
+  const MODE_PLAIN = {
+    'default': { label: 'Pide permiso', what: 'Pregunta antes de hacer cambios. Es lo más seguro.' },
+    plan: { label: 'Solo planifica', what: 'Explora y propone un plan, pero no toca nada.' },
+    acceptEdits: { label: 'Acepta cambios de archivos', what: 'Edita archivos sin preguntar cada vez. Los comandos siguen pidiendo permiso.' },
+    auto: { label: 'Revisión automática', what: 'Un revisor automático aprueba o rechaza cada acción en lugar de preguntarte.' },
+    dontAsk: { label: 'Rechaza lo que pida permiso', what: 'Nunca pregunta: lo que requeriría permiso, directamente no lo hace.' },
+    bypassPermissions: { label: 'Sin controles', what: 'Hace todo sin pedir confirmación. Solo para entornos aislados y de confianza.' },
+  };
+
+  function slugify(text) {
+    return String(text == null ? '' : text)
+      .normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '');
+  }
+
+  /** "claude.ai Gmail" → "mcp__claude_ai_Gmail__*" (Claude Code reemplaza lo que no es [A-Za-z0-9_-] por "_"). */
+  function mcpToolPattern(serverName) {
+    return 'mcp__' + String(serverName).replace(/[^A-Za-z0-9_-]/g, '_') + '__*';
+  }
+  function mcpNames(fm) {
+    const out = [];
+    (fm && Array.isArray(fm.mcpServers) ? fm.mcpServers : []).forEach(function (e) {
+      if (typeof e === 'string') out.push(e);
+      else if (e && typeof e === 'object') Object.keys(e).forEach(function (k) { out.push(k); });
+    });
+    return out;
+  }
+
+  /**
+   * Lee la lista de servidores MCP del usuario desde distintas fuentes y devuelve SOLO nombre, tipo y origen
+   * (nunca env, headers, args ni URLs: ahí pueden viajar secretos). Acepta:
+   *  - JSON de .mcp.json / settings: { mcpServers: { nombre: {...} } }
+   *  - JSON de ~/.claude.json: mcpServers de usuario + projects[ruta].mcpServers (alcance local)
+   *  - JSON propio de list-mcp.js: { servers: [{ name, origin, type }] }
+   *  - el mapa interno { nombre: { command|url|type } } o una lista de nombres
+   *  - texto de `claude mcp list` ("nombre: comando-o-url - ✓ Connected") o nombres sueltos
+   */
+  function parseMcpInventory(input) {
+    const servers = [];
+    const seen = {};
+    const clean = function (s) { return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100); };
+    const add = function (name, origin, type, status) {
+      name = clean(name);
+      if (!name) return;
+      const key = name + '\u0000' + origin;
+      if (seen[key]) return;
+      seen[key] = true;
+      const entry = { name: name, origin: clean(origin) || 'lista', type: MCP_TYPES.indexOf(type) !== -1 ? type : 'stdio' };
+      if (status) entry.status = status;
+      servers.push(entry);
+    };
+    const typeOf = function (cfg) {
+      if (cfg && typeof cfg === 'object') return cfg.type || (cfg.url ? 'http' : 'stdio');
+      return 'stdio';
+    };
+    const fromMap = function (map, origin) {
+      if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+      Object.keys(map).forEach(function (n) { add(n, origin, typeOf(map[n])); });
+    };
+    const looksLikeMap = function (obj) {
+      const keys = Object.keys(obj);
+      return keys.length > 0 && keys.every(function (k) { const v = obj[k]; return v && typeof v === 'object' && !Array.isArray(v) && ('command' in v || 'url' in v || 'type' in v); });
+    };
+    const fromObject = function (data) {
+      if (Array.isArray(data)) {
+        data.forEach(function (e) {
+          if (typeof e === 'string') add(e, 'lista', 'stdio');
+          else if (e && typeof e === 'object' && e.name) add(e.name, e.origin || 'lista', e.type, e.status);
+        });
+        return;
+      }
+      if (!data || typeof data !== 'object') return;
+      if (Array.isArray(data.servers)) { fromObject(data.servers); return; }
+      let found = false;
+      if (data.mcpServers && typeof data.mcpServers === 'object') { fromMap(data.mcpServers, data.projects ? 'usuario' : 'proyecto'); found = true; }
+      if (data.projects && typeof data.projects === 'object') {
+        Object.keys(data.projects).forEach(function (p) {
+          const proj = data.projects[p];
+          if (proj && proj.mcpServers) {
+            const base = String(p).split(/[\\/]/).filter(Boolean).pop() || p;
+            fromMap(proj.mcpServers, 'local · ' + base);
+          }
+        });
+        found = true;
+      }
+      if (!found && looksLikeMap(data)) fromMap(data, 'lista');
+    };
+
+    if (input && typeof input === 'object') { fromObject(input); return { servers: servers }; }
+    const text = String(input == null ? '' : input).trim();
+    if (!text) return { servers: servers };
+    if (text[0] === '{' || text[0] === '[') {
+      try { fromObject(JSON.parse(text)); return { servers: servers }; } catch (e) { /* no era JSON: sigue como texto */ }
+    }
+    text.split(/\r?\n/).forEach(function (raw) {
+      const line = raw.replace(/\u001b\[[0-9;]*m/g, '').trim();
+      if (!line || /^(checking|no mcp servers|mcp servers?)\b/i.test(line)) return;
+      const m = /^(.+?):\s+(\S.*)$/.exec(line);
+      if (m) {
+        const rest = m[2];
+        const status = /needs auth/i.test(rest) ? 'necesita iniciar sesión' : (/fail|✗|error/i.test(rest) ? 'sin conexión' : (/connected|✓/i.test(rest) ? 'conectado' : ''));
+        const type = /^https?:\/\//i.test(rest) ? (/\(sse\)/i.test(rest) ? 'sse' : 'http') : (/^wss?:\/\//i.test(rest) ? 'ws' : 'stdio');
+        add(m[1], 'claude mcp list', type, status);
+      } else {
+        line.split(/[,;]/).forEach(function (n) { n = n.trim(); if (/^[\w.@ -]{1,80}$/.test(n)) add(n, 'lista', 'stdio'); });
+      }
+    });
+    return { servers: servers };
+  }
+
+  // ───────────────────────── Resumen de acceso y riesgo ─────────────────────────
+  const RISK_RANK = { bajo: 0, medio: 1, alto: 2 };
+  const RISK_LABEL = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto' };
+
+  /** Traduce la configuración a "qué puede / qué no puede" en lenguaje simple, con un nivel de riesgo. */
+  function summarizeAccess(fm) {
+    fm = fm || {};
+    const inherit = fm.tools === undefined || fm.tools === null;
+    const allow = inherit ? [] : parseToolList(fm.tools).map(toolBase);
+    const deny = parseToolList(fm.disallowedTools).map(toolBase);
+    const usable = function (name) {
+      if (deny.indexOf(name) !== -1) return false;
+      if (inherit || allow.indexOf(name) !== -1) return true;
+      return !!fm.memory && (name === 'Read' || name === 'Write' || name === 'Edit');
+    };
+    const groupTools = function (id) { return TOOL_GROUPS.filter(function (g) { return g.id === id; })[0].tools; };
+    const catOn = function (id) { return groupTools(id).some(usable); };
+    const servers = mcpNames(fm);
+    const mcpOn = inherit || allow.some(function (e) { return e.indexOf('mcp__') === 0; });
+
+    const can = [], cannot = [], notes = [];
+    [['read', 'Leer y buscar en los archivos del proyecto', 'No puede leer archivos', 'bajo'],
+      ['write', 'Crear y modificar archivos', 'No puede crear ni modificar archivos', 'medio'],
+      ['shell', 'Ejecutar comandos en la computadora', 'No puede ejecutar comandos', 'alto'],
+      ['web', 'Buscar y abrir páginas de internet', 'No puede salir a internet', 'medio'],
+      ['delegate', 'Pasar tareas a otros agentes', 'No puede delegar en otros agentes', 'medio']].forEach(function (d) {
+      if (catOn(d[0])) can.push({ id: d[0], text: d[1], risk: d[3] }); else cannot.push({ id: d[0], text: d[2] });
+    });
+    if (mcpOn) can.push({ id: 'mcp', text: servers.length ? 'Usar conectores externos: ' + servers.join(', ') : (inherit ? 'Usar todos los conectores (MCP) disponibles' : 'Usar conectores externos (MCP)'), risk: 'medio' });
+    else cannot.push({ id: 'mcp', text: 'No puede usar conectores externos' });
+    if (fm.memory) can.push({ id: 'memory', text: 'Recordar cosas entre conversaciones (memoria ' + ({ user: 'personal', project: 'del proyecto', local: 'local' }[fm.memory] || fm.memory) + ')', risk: 'medio' });
+
+    let level = 'bajo';
+    const bump = function (r) { if (RISK_RANK[r] > RISK_RANK[level]) level = r; };
+    can.forEach(function (c) { bump(c.risk); });
+    if (inherit) { bump('alto'); notes.push({ tone: 'bad', text: 'No se limitó la lista de herramientas: hereda todas, incluidos comandos y conectores.' }); }
+    const mode = fm.permissionMode;
+    if (mode === 'bypassPermissions') { bump('alto'); notes.push({ tone: 'bad', text: 'Actúa sin pedir confirmación (modo sin controles).' }); }
+    else if (mode === 'auto') { bump('medio'); notes.push({ tone: 'warn', text: 'Un revisor automático aprueba sus acciones en lugar de preguntarte.' }); }
+    else if (mode === 'acceptEdits') { bump('medio'); notes.push({ tone: 'warn', text: 'Acepta cambios de archivos sin preguntar cada vez.' }); }
+    else if (mode === 'dontAsk') notes.push({ tone: 'good', text: 'Rechaza automáticamente todo lo que pediría permiso.' });
+    else if (mode === 'plan') notes.push({ tone: 'good', text: 'Solo planifica: no hace cambios.' });
+    if (!inherit && servers.length && !mcpOn) notes.push({ tone: 'warn', text: 'Hay conectores elegidos, pero la lista de herramientas permitidas no los incluye: no los va a poder usar.' });
+    deny.filter(function (e) { return e.indexOf('mcp__') === 0; }).forEach(function (e) { notes.push({ tone: 'good', text: 'Conector bloqueado: ' + e }); });
+    if (fm.maxTurns !== undefined && fm.maxTurns !== null) notes.push({ tone: 'good', text: 'Se detiene después de ' + fm.maxTurns + ' pasos.' });
+    else notes.push({ tone: 'info', text: 'Sin límite de pasos: en tareas largas puede gastar más de lo esperado.' });
+    if (fm.hooks && Object.keys(fm.hooks).length) notes.push({ tone: 'info', text: 'Tiene controles propios (hooks): scripts que corren antes o después de usar herramientas.' });
+    if (fm.isolation === 'worktree') notes.push({ tone: 'good', text: 'Trabaja en una copia aislada del proyecto.' });
+    if (fm.background === true) notes.push({ tone: 'info', text: 'Corre en segundo plano.' });
+
+    const checklist = [
+      { ok: !catOn('write') && !catOn('shell'), text: 'Solo lectura: no modifica archivos' },
+      { ok: !catOn('shell'), text: 'No ejecuta comandos' },
+      { ok: !catOn('web'), text: 'No sale a internet' },
+      { ok: !mcpOn, text: 'Sin conectores externos' },
+      { ok: !inherit, text: 'Herramientas limitadas de forma explícita' },
+      { ok: mode !== 'bypassPermissions', text: 'Pide confirmación (sin modo "sin controles")' },
+      { ok: fm.maxTurns !== undefined && fm.maxTurns !== null, text: 'Tiene un límite de pasos' },
+    ];
+    return { level: level, can: can, cannot: cannot, notes: notes, checklist: checklist };
+  }
+
+  /** Ficha en texto plano para que TI / Compliance apruebe el agente antes de habilitarlo. */
+  function accessCard(agent, opts) {
+    const fm = (agent && agent.frontmatter) || {};
+    const sum = summarizeAccess(fm);
+    const lines = [];
+    lines.push('# Ficha de seguridad: ' + (fm.name || 'agente sin nombre'));
+    lines.push('');
+    if (fm.description) lines.push('**Para qué sirve:** ' + String(fm.description).trim(), '');
+    lines.push('**Dónde se guarda:** ' + agentPath(fm.name, (opts && opts.scope) || 'project'));
+    lines.push('**Nivel de riesgo:** ' + RISK_LABEL[sum.level]);
+    lines.push('', '## Puede');
+    sum.can.forEach(function (c) { lines.push('- ' + c.text); });
+    if (!sum.can.length) lines.push('- (nada)');
+    lines.push('', '## No puede');
+    sum.cannot.forEach(function (c) { lines.push('- ' + c.text); });
+    if (!sum.cannot.length) lines.push('- (sin restricciones)');
+    lines.push('', '## Controles');
+    sum.checklist.forEach(function (c) { lines.push('- [' + (c.ok ? 'x' : ' ') + '] ' + c.text); });
+    if (sum.notes.length) {
+      lines.push('', '## A tener en cuenta');
+      sum.notes.forEach(function (n) { lines.push('- ' + n.text); });
+    }
+    lines.push('', '_Generado con la Fábrica de agentes. Recomendamos que una persona lo revise antes de habilitarlo._');
+    return lines.join('\n') + '\n';
+  }
+
+  // ───────────────────────── Armar el agente desde una descripción en lenguaje natural ─────────────────────────
+  /**
+   * Pedido para Claude: a partir de lo que la persona contó (escrito o dictado), devolver la configuración en JSON.
+   * ctx: { connectors: [nombres de conectores disponibles], current: frontmatter actual (opcional) }
+   */
+  function describePrompt(text, ctx) {
+    ctx = ctx || {};
+    const conns = (ctx.connectors || []).filter(Boolean);
+    const toolLines = TOOLS.map(function (t) { const p = TOOL_PLAIN[t.name] || [t.name, '']; return '- ' + t.name + ': ' + p[0] + (p[1] ? ' (' + p[1] + ')' : ''); });
+    return [
+      'Sos un experto en diseñar subagentes de Claude Code para equipos de empresa y gente no técnica.',
+      'Una persona describió con sus palabras (puede ser un dictado, con errores de transcripción) el agente que quiere. Armá la configuración completa.',
+      '',
+      '<descripcion>', String(text || '').trim(), '</descripcion>',
+      '',
+      'Reglas:',
+      '- Mínimo privilegio: dale solo las herramientas que la tarea necesita. Si solo tiene que leer, consultar o analizar: Read, Grep, Glob y nada que escriba.',
+      '- Escribir archivos (Write, Edit), ejecutar comandos (Bash, PowerShell) o salir a internet (WebFetch, WebSearch) solo si la descripción lo pide claramente.',
+      '- Conectores: usá solo nombres de la lista de conectores disponibles, y solo si la tarea los necesita.',
+      '- Lo que la persona dice que NO debe hacer va a "disallowedTools" (si es una herramienta) y a los límites del cuerpo.',
+      '- Nunca uses permissionMode "bypassPermissions" ni "auto". Dejalo vacío salvo que la descripción pida algo distinto.',
+      '- "memory" solo si pide que aprenda o recuerde entre conversaciones (y tené en cuenta que eso le da permiso de escribir sus notas).',
+      '- model: haiku para tareas simples y repetitivas, sonnet por defecto, opus para razonamiento difícil.',
+      '- maxTurns: un número razonable (10 para consultas cortas, 20-30 para el día a día, 40+ para trabajos largos).',
+      '- body: el system prompt en el idioma de la descripción, en segunda persona, con: rol en una frase, pasos al ser invocado, criterios verificables, formato de salida y límites. Concreto, sin textos entre corchetes para completar, sin inventar datos que no estén en la descripción.',
+      '- description: qué hace + cuándo usarlo, en una o dos oraciones; si conviene que Claude lo llame solo, terminá con "Usalo proactivamente cuando…".',
+      '- name: en minúsculas con guiones (ej. "asistente-rrhh"). Si la persona le puso un nombre propio (ej. "Ruben"), usalo.',
+      '- assumptions: lo que supusiste porque no estaba claro. questions: dudas importantes para confirmar con la persona (máximo 3).',
+      '',
+      'Herramientas disponibles (usá exactamente estos nombres):', toolLines.join('\n'),
+      '',
+      'Conectores disponibles: ' + (conns.length ? conns.join(', ') : 'ninguno'),
+      '',
+      'Respondé SOLO con un objeto JSON con esta forma:',
+      '{"name":"...","description":"...","color":"' + COLORS.join('|') + '","model":"haiku|sonnet|opus|fable","effort":"|low|medium|high|xhigh|max","maxTurns":20,"permissionMode":"|default|acceptEdits|plan|dontAsk","memory":"|user|project|local","tools":["Read"],"connectors":[],"disallowedTools":[],"body":"...","assumptions":["..."],"questions":["..."]}'
+    ].join('\n');
+  }
+  /** Limpia la respuesta de Claude y la convierte en { frontmatter, body, connectors, assumptions, questions, dropped }. */
+  function configFromDescription(raw, ctx) {
+    ctx = ctx || {};
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const str = function (v) { return typeof v === 'string' ? v.trim() : ''; };
+    const arr = function (v) { return Array.isArray(v) ? v.map(function (x) { return String(x).trim(); }).filter(Boolean) : (typeof v === 'string' ? parseToolList(v) : []); };
+    const dropped = [];
+    const fm = {};
+    let name = slugify(str(r.name));
+    if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) name = 'mi-agente';
+    fm.name = name;
+    fm.description = str(r.description).replace(/\s*\n\s*/g, ' ') || 'Agente creado a partir de una descripción.';
+    const known = TOOLS.map(function (t) { return t.name; });
+    const tools = arr(r.tools).filter(function (t) { if (known.indexOf(t) !== -1) return true; dropped.push('herramienta desconocida: ' + t); return false; });
+    const available = (ctx.connectors || []);
+    const connectors = arr(r.connectors).filter(function (c) {
+      const hit = available.length ? available.indexOf(c) !== -1 : true;
+      if (!hit) dropped.push('conector que no tenés: ' + c);
+      return hit;
+    });
+    fm.tools = tools.concat(connectors.map(mcpToolPattern));
+    const disallowed = arr(r.disallowedTools).filter(function (t) { return fm.tools.indexOf(t) === -1; });
+    if (disallowed.length) fm.disallowedTools = disallowed;
+    const model = str(r.model).toLowerCase();
+    if (MODEL_ALIASES.indexOf(model) !== -1) fm.model = model;
+    const effort = str(r.effort).toLowerCase();
+    if (EFFORTS.indexOf(effort) !== -1) fm.effort = effort;
+    const turns = parseInt(r.maxTurns, 10);
+    if (turns > 0) fm.maxTurns = Math.min(turns, 200);
+    const pm = str(r.permissionMode);
+    if (pm === 'bypassPermissions' || pm === 'auto') dropped.push('modo de permisos "' + pm + '" (demasiado riesgoso para arrancar)');
+    else if (PERMISSION_MODES.indexOf(pm) !== -1 && pm !== 'manual') fm.permissionMode = pm;
+    const mem = str(r.memory).toLowerCase();
+    if (MEMORY_SCOPES.indexOf(mem) !== -1) fm.memory = mem;
+    const color = str(r.color).toLowerCase();
+    if (COLORS.indexOf(color) !== -1) fm.color = color;
+    if (connectors.length) fm.mcpServers = connectors.slice();
+    let body = str(r.body).replace(/\r/g, '');
+    if (!body) body = 'Sos ' + name + '. ' + fm.description + '\n';
+    return { frontmatter: fm, body: body.replace(/\s+$/, '') + '\n', connectors: connectors,
+      assumptions: arr(r.assumptions).slice(0, 8), questions: arr(r.questions).slice(0, 3), dropped: dropped };
+  }
+
+  // ───────────────────────── Empaquetar como plugin (Cowork y Claude Code) ─────────────────────────
+  // Cowork lo instala desde Personalizar → Plugins → Agregar → Subir plugin (un .zip de la carpeta).
+  const PLUGIN_IGNORED = ['permissionMode', 'hooks', 'mcpServers', 'initialPrompt'];
+  const PLUGIN_RESERVED = /^(claude|anthropic|anthropics|cc-plugin)-|^(claude|anthropic|anthropics|claude-code|claude-mods)$/i;
+  function pluginNameIssues(name) {
+    const out = [];
+    if (!name) out.push('Falta el nombre del plugin.');
+    else {
+      if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) out.push('Usá minúsculas, números y guiones (ej. politicas-rrhh).');
+      if (PLUGIN_RESERVED.test(name) || /(^|-)official(-|$)/i.test(name) && /claude|anthropic/i.test(name)) out.push('Ese nombre está reservado para plugins de Anthropic: elegí otro.');
+    }
+    return out;
+  }
+  function titleCase(name) { return String(name || '').split('-').filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' '); }
+  /** Comando que hace que la conversación actual trabaje como este agente (en Cowork es la única forma). */
+  function principalCommand(fm, body) {
+    const name = fm.name || 'agente';
+    const tools = fm.tools !== undefined && fm.tools !== null ? parseToolList(fm.tools) : null;
+    const denied = parseToolList(fm.disallowedTools);
+    const lines = ['---', 'description: ' + JSON.stringify('Usar a ' + titleCase(name) + ' como asistente principal de esta conversación'),
+      'argument-hint: "[tu pedido]"', '---', '',
+      'A partir de ahora y hasta que te pida volver a la normalidad, en esta conversación trabajás como el agente "' + name + '". Seguí sus instrucciones:', '',
+      '<instrucciones-del-agente>', String(body || '').trim(), '</instrucciones-del-agente>', ''];
+    if (tools) lines.push('Usá solo estas herramientas: ' + tools.join(', ') + '.');
+    if (denied.length) lines.push('No uses: ' + denied.join(', ') + '.');
+    lines.push('', 'Si junto al comando vino un pedido, respondelo ya como ' + name + ': $ARGUMENTS');
+    return lines.join('\n') + '\n';
+  }
+  /**
+   * Archivos del plugin. opts: { pluginName, displayName, description, author, version, command (bool) }.
+   * (No se genera settings.json con "agent": Claude Code lo marca en desuso dentro de plugins.)
+   * Devuelve { files: {ruta: texto}, dropped: [campos que se sacaron], issues: [problemas del nombre], agentRef }.
+   */
+  function pluginFiles(agent, opts) {
+    opts = opts || {};
+    const fm = Object.assign({}, agent.frontmatter || {});
+    const dropped = PLUGIN_IGNORED.filter(function (k) { return fm[k] !== undefined; });
+    dropped.forEach(function (k) { delete fm[k]; });
+    const pluginName = opts.pluginName || fm.name;
+    const manifest = { name: pluginName, displayName: opts.displayName || titleCase(pluginName), version: opts.version || '1.0.0',
+      description: opts.description || fm.description || '' };
+    if (opts.author && opts.author.name) manifest.author = opts.author;
+    const files = {};
+    files['.claude-plugin/plugin.json'] = JSON.stringify(manifest, null, 2) + '\n';
+    files['agents/' + fm.name + '.md'] = emitAgentFile({ frontmatter: fm, body: agent.body || '' });
+    if (opts.command) files['commands/principal.md'] = principalCommand(fm, agent.body);
+    const ref = pluginName + ':' + fm.name, disp = manifest.displayName;
+    files['README.md'] = ['# ' + disp, '', manifest.description, '',
+      '## Cómo se usa', '',
+      '- **Como ayudante (subagente):** pedile a Claude algo que encaje con su descripción y lo llama solo, o nombralo con `@agent-' + ref + '`.',
+      opts.command ? '- **Como asistente principal de la conversación:** escribí `/' + pluginName + ':principal` (podés sumar tu pedido después del comando). Funciona en Cowork y en Claude Code.' : null,
+      '- **Siempre como principal en Claude Code:** abrí Claude Code con `claude --agent ' + ref + '`, o agregá `"agent": "' + ref + '"` en tu `.claude/settings.json`.',
+      '', '## Instalación', '',
+      '- **Cowork:** Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip.',
+      '- **Claude Code:** descomprimí el .zip y corré `claude --plugin-dir <carpeta>`, o publicalo en un marketplace de tu equipo.',
+      dropped.length ? '\n> Estos ajustes del agente no se aplican dentro de un plugin y se sacaron: ' + dropped.join(', ') + '. Los conectores se activan desde la pestaña Conectores del plugin o de tu cuenta.' : null,
+      '', 'Hecho con la Fábrica de agentes.'].filter(function (l) { return l !== null; }).join('\n') + '\n';
+    return { files: files, dropped: dropped, issues: pluginNameIssues(pluginName), agentRef: pluginName + ':' + fm.name, commandRef: '/' + pluginName + ':principal' };
+  }
+  /** ZIP sin compresión (método "store"), suficiente para texto. files: {ruta: texto}. Devuelve Uint8Array. */
+  const CRC_TABLE = (function () { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function utf8(str) { return new TextEncoder().encode(str); }
+  function zipFiles(files, date) {
+    const d = date || new Date();
+    const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (Math.floor(d.getSeconds() / 2));
+    const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const locals = [], centrals = []; let offset = 0;
+    Object.keys(files).forEach(function (path) {
+      const name = utf8(path), data = utf8(files[path]), crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      locals.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true);
+      ch.setUint32(38, 0, true); ch.setUint32(42, offset, true);
+      centrals.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + data.length;
+    });
+    const cdSize = centrals.reduce(function (n, b) { return n + b.length; }, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, Object.keys(files).length, true); end.setUint16(10, Object.keys(files).length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    const parts = locals.concat(centrals, [new Uint8Array(end.buffer)]);
+    const out = new Uint8Array(parts.reduce(function (n, b) { return n + b.length; }, 0));
+    let p = 0; parts.forEach(function (b) { out.set(b, p); p += b.length; });
+    return out;
+  }
+
+  // ───────────────────────── Glosario en criollo ─────────────────────────
+  // Cada término: qué es (plain) y qué implica elegirlo o no (implica). `match` son las formas en que aparece en pantalla.
+  const GLOSSARY = [
+    { id: 'agente', term: 'Agente / subagente', match: ['subagentes?', 'sub-agentes?'],
+      plain: 'Un asistente especializado que Claude puede llamar para una tarea puntual. Tiene sus propias instrucciones, permisos y modelo.',
+      implica: 'Cuando trabaja como subagente, su respuesta se la pasa a Claude (no directo a vos), y Claude te la resume.' },
+    { id: 'principal', term: 'Agente principal / sesión principal', match: ['agente principal', 'asistente principal', 'sesión principal', 'conversación principal'],
+      plain: 'La conversación donde estás hablando con Claude. Desde ahí Claude decide si delega en otros agentes.',
+      implica: 'Algunas opciones solo aplican si este agente ES la conversación principal (por ejemplo, el primer mensaje automático). La sesión principal también puede pisar algunos ajustes del agente.' },
+    { id: 'sesion', term: 'Sesión', match: ['sesión', 'sesiones'],
+      plain: 'Una conversación abierta con Claude Code, desde que la abrís hasta que la cerrás.',
+      implica: 'Lo que vive "solo en la sesión" se pierde al cerrarla; lo que se guarda en un archivo queda para la próxima.' },
+    { id: 'claude-code', term: 'Claude Code', match: ['Claude Code'],
+      plain: 'La versión de Claude que trabaja sobre tus archivos y tu computadora (desde la terminal, el escritorio o la web). Es donde viven estos agentes.',
+      implica: 'Los agentes que armás acá se usan desde Claude Code. En el chat común de claude.ai no aparecen como agentes.' },
+    { id: 'herramienta', term: 'Herramienta', match: ['herramientas?'],
+      plain: 'Cada acción concreta que el agente puede hacer: leer un archivo, buscar, escribir, ejecutar un comando, entrar a internet…',
+      implica: 'Cada herramienta que habilitás es algo más que puede hacer sin que vos lo hagas. Menos herramientas = menos riesgo y más predecible.' },
+    { id: 'conector', term: 'Conector (MCP)', match: ['conectores?', 'MCP', 'servidor(?:es)? MCP'],
+      plain: 'Un enchufe a otra app (Gmail, Calendar, Drive, Jira, una base de datos…). MCP es el estándar con el que se conectan.',
+      implica: 'El agente usa la app con TUS permisos. Si el conector puede enviar o borrar, el agente también, salvo que bloquees esas acciones.' },
+    { id: 'skill', term: 'Skill (manual de trabajo)', match: ['skills?', 'manuales? de trabajo', 'manuales precargados'],
+      plain: 'Un instructivo guardado para hacer algo bien (por ejemplo, armar un PDF con tu marca). Claude lo lee cuando lo necesita.',
+      implica: 'Precargarla hace que el agente ya la sepa al arrancar, pero ocupa memoria de trabajo desde el primer momento.' },
+    { id: 'hook', term: 'Hook (control automático)', match: ['hooks?', 'controles automáticos'],
+      plain: 'Un pequeño programa que corre solo antes o después de cada acción del agente, por ejemplo para frenar un comando peligroso.',
+      implica: 'Es la forma más firme de poner un límite: no depende de que el agente "haga caso". Pero hay que escribirlo bien: un hook mal hecho puede frenar todo.' },
+    { id: 'claude-md', term: 'CLAUDE.md (reglas del proyecto)', match: ['CLAUDE\\.md', 'reglas del proyecto', 'archivos de instrucciones del proyecto'],
+      plain: 'Un archivo con las reglas y el contexto de un proyecto que Claude lee siempre al arrancar.',
+      implica: 'Si el agente lo ignora, ahorra memoria de trabajo pero no conoce las convenciones del proyecto.' },
+    { id: 'instrucciones', term: 'Instrucciones (system prompt)', match: ['system prompt', 'instrucciones del agente'],
+      plain: 'El texto que le dice al agente quién es, cómo trabaja y cómo responde. Es su "manual de trabajo".',
+      implica: 'Es lo que más define su comportamiento. Instrucciones vagas = respuestas vagas.' },
+    { id: 'modelo', term: 'Modelo', match: ['modelos?', 'cerebro', 'ID de modelo', 'ID completo'],
+      plain: 'El "cerebro" que usa el agente. Haiku es rápido y barato, Sonnet es equilibrado, Opus y Fable razonan mejor.',
+      implica: 'Uno más potente piensa mejor pero tarda más y consume más de tu plan. Para tareas mecánicas, uno chico alcanza.' },
+    { id: 'esfuerzo', term: 'Esfuerzo', match: ['esfuerzo'],
+      plain: 'Cuánto piensa el modelo antes de responder.',
+      implica: 'Más esfuerzo mejora lo difícil pero es más lento y más caro. En tareas simples no cambia nada y solo gasta.' },
+    { id: 'paso', term: 'Paso (turno)', match: ['pasos', 'turnos?'],
+      plain: 'Cada vuelta en la que el agente hace algo: leer un archivo, buscar, escribir, responder.',
+      implica: 'Ponerle un límite evita que se quede dando vueltas y gaste de más. Si es muy corto, puede cortar antes de terminar.' },
+    { id: 'memoria-trabajo', term: 'Memoria de trabajo (contexto)', match: ['memoria de trabajo', 'contexto', 'tokens?', 'ahorrar espacio', 'sin espacio'],
+      plain: 'Todo lo que el agente tiene "en la cabeza" durante una conversación: instrucciones, archivos leídos, lo hablado. Tiene un tamaño máximo.',
+      implica: 'Si se llena, el agente resume lo anterior y puede olvidar detalles. Cargarle cosas de más (skills, reglas) le deja menos lugar para el trabajo.' },
+    { id: 'compactar', term: 'Resumir la conversación (auto-compactación)', match: ['auto-compactación', 'resume lo hablado', 'resume su conversación'],
+      plain: 'Cuando la memoria de trabajo se llena, el agente resume lo anterior para seguir.',
+      implica: 'Resumir antes ahorra, pero se pierden detalles más temprano. Casi nunca conviene tocarlo.' },
+    { id: 'cache', term: 'Caché', match: ['caché', 'cache'],
+      plain: 'Una copia temporal de lo que el agente ya leyó, para no procesarlo de nuevo en cada mensaje.',
+      implica: '5 minutos es lo normal. 1 hora conviene si el agente trabaja con pausas largas: guardarla cuesta un poco más, pero se ahorra al retomar.' },
+    { id: 'memoria', term: 'Memoria entre conversaciones', match: ['memoria persistente', 'archivos de memoria', 'recordar entre conversaciones', 'recuerda entre conversaciones'],
+      plain: 'Notas que el agente guarda en archivos y vuelve a leer la próxima vez.',
+      implica: 'Aprende con el uso, pero para eso necesita poder escribir archivos. Si la memoria es "del proyecto", la ve todo el equipo.' },
+    { id: 'permisos', term: 'Permisos', match: ['permisos?', 'modo de permisos', 'pide permiso', 'pedir confirmación', 'pide confirmación'],
+      plain: 'Qué puede hacer el agente y si te pregunta antes de hacerlo.',
+      implica: 'Cuanto más pueda hacer sin preguntar, más rápido trabaja y más daño puede hacer si se equivoca.' },
+    { id: 'riesgo', term: 'Nivel de riesgo', match: ['riesgo (?:bajo|medio|alto)', 'riesgos?'],
+      plain: 'Bajo: solo mira. Medio: puede cambiar archivos, salir a internet o usar conectores. Alto: puede ejecutar comandos, actuar sin preguntar o hereda todo.',
+      implica: 'Para un equipo no técnico, arrancá en bajo y subí solo lo necesario. Lo alto conviene que lo apruebe alguien de TI.' },
+    { id: 'copia-aislada', term: 'Copia aislada (worktree)', match: ['copia aislada', 'copia temporal', 'worktree'],
+      plain: 'El agente trabaja sobre una copia del proyecto, no sobre tus archivos.',
+      implica: 'Tus archivos no se tocan hasta que revises y aceptes. Necesita que el proyecto use git (control de versiones); si no, no funciona.' },
+    { id: 'segundo-plano', term: 'Segundo plano', match: ['segundo plano'],
+      plain: 'El agente trabaja mientras vos seguís con otra cosa, y avisa al terminar.',
+      implica: 'No te frena, pero tampoco lo ves trabajar: si necesita preguntarte algo, puede quedar esperando.' },
+    { id: 'comandos', term: 'Terminal / comandos', match: ['terminal', 'comandos?', 'consola'],
+      plain: 'La ventana donde se escriben órdenes a la computadora (instalar, borrar, mover, enviar). Bash y PowerShell son dos tipos.',
+      implica: 'Es el permiso más poderoso: con comandos se puede hacer casi cualquier cosa, incluido escribir o borrar aunque no tenga "Escribir".' },
+    { id: 'plugin', term: 'Plugin', match: ['plugins?'],
+      plain: 'Un paquete que junta agentes, skills y conectores para instalarlos todos juntos.',
+      implica: 'Por seguridad, dentro de un plugin algunos ajustes del agente (permisos, hooks, conectores propios) no se aplican.' },
+    { id: 'organizacion', term: 'Toda la organización', match: ['toda la organización', 'permisos de TI', 'administrador de la empresa'],
+      plain: 'El agente lo instala TI y llega a todas las computadoras de la empresa.',
+      implica: 'Nadie puede borrarlo ni modificarlo por su cuenta. Ideal para reglas de toda la empresa; requiere que TI lo cargue.' },
+    { id: 'proyecto', term: 'Proyecto', match: ['proyectos?'],
+      plain: 'La carpeta de trabajo (por ejemplo, un repositorio de código o la carpeta de un cliente) donde abrís Claude Code.',
+      implica: 'Lo que se guarda "en el proyecto" lo ve todo el que trabaje en esa carpeta; lo que se guarda "en tu usuario", solo vos.' },
+    { id: 'archivo', term: 'Archivo .md del agente', match: ['archivo \\.md', 'frontmatter', 'YAML', '19 campos'],
+      plain: 'El agente se guarda en un archivo de texto: arriba van sus ajustes (los "campos") y abajo sus instrucciones.',
+      implica: 'Es un archivo común: se puede copiar, versionar, compartir o editar a mano. Si tiene un error de formato, Claude Code lo ignora sin avisar.' },
+    { id: 'json', term: 'JSON', match: ['JSON'],
+      plain: 'Otro formato de texto para los mismos ajustes, pensado para pasarlos en un comando.',
+      implica: 'Solo sirve para probar un agente en una sesión sin guardarlo. Para el uso normal, usá el archivo .md.' },
+    { id: 'env', term: 'Variables de entorno', match: ['variables de entorno'],
+      plain: 'Datos guardados en la computadora (como claves) que los programas leen sin escribirlos en ningún archivo.',
+      implica: 'Así una contraseña no queda escrita en el agente ni se comparte por error con el archivo.' },
+    { id: 'heredar', term: 'Heredar', match: ['hereda[rn]?', 'heredad[oa]s?'],
+      plain: 'Tomar el valor de la conversación principal en vez de tener uno propio.',
+      implica: 'Es cómodo, pero el agente cambia según cómo esté configurada la sesión de cada persona: no es predecible.' },
+    { id: 'delegar', term: 'Delegar', match: ['delegar', 'delega'],
+      plain: 'Pasarle una tarea a otro agente.',
+      implica: 'Un agente que delega puede sumar a otros con más permisos que él: vigilá a quién puede llamar.' },
+    { id: 'internet', term: 'Salir a internet', match: ['sale a internet', 'salir a internet', 'sale de la empresa'],
+      plain: 'Buscar en la web o abrir páginas.',
+      implica: 'Lo que busca sale de la empresa, y lo que lee de una página puede traer instrucciones engañosas. Para datos sensibles, mejor sin internet.' },
+    { id: 'notebook', term: 'Notebook (Jupyter)', match: ['notebooks?', 'cuadernos Jupyter'],
+      plain: 'Un documento con código y resultados en celdas, muy usado en análisis de datos.',
+      implica: 'Solo importa si tu equipo trabaja con notebooks. Si no, dejalo apagado.' },
+    { id: 'lsp', term: 'Entender código (LSP)', match: ['LSP'],
+      plain: 'Una ayuda para navegar código: dónde se define algo y dónde se usa.',
+      implica: 'Solo lee; no cambia nada. Útil para agentes que revisan código.' },
+    { id: 'plantilla', term: 'Plantilla', match: ['plantillas?'],
+      plain: 'Un agente de ejemplo ya armado para un área, para no arrancar de cero.',
+      implica: 'Cargar una reemplaza lo que tenías en pantalla (se puede deshacer). Después ajustala a tu caso.' },
+    { id: 'ficha', term: 'Ficha de aprobación', match: ['ficha de aprobación', 'ficha'],
+      plain: 'Un resumen en lenguaje simple de qué puede y qué no puede hacer el agente.',
+      implica: 'Sirve para que TI, Legal o tu jefe lo aprueben sin leer el archivo técnico.' },
+    { id: 'aislado', term: 'Entorno aislado', match: ['entornos aislados', 'entorno aislado'],
+      plain: 'Una computadora o espacio de prueba separado, donde un error no afecta nada importante.',
+      implica: 'Las opciones "sin controles" solo tienen sentido ahí. En tu computadora de trabajo, no.' },
+    { id: 'revisor-auto', term: 'Revisión automática', match: ['revisión automática', 'revisor automático'],
+      plain: 'En vez de preguntarte a vos, otro modelo revisa cada acción y la aprueba o la frena.',
+      implica: 'Es más ágil que preguntar siempre y más seguro que no preguntar nunca, pero el revisor también se puede equivocar.' },
+    { id: 'identificador', term: 'Identificador', match: ['identificador'],
+      plain: 'El nombre técnico del agente, sin espacios ni mayúsculas, que usa Claude Code para encontrarlo.',
+      implica: 'Si dos agentes tienen el mismo identificador, Claude Code carga solo uno.' },
+  ];
+
+  // ───────────────────────── Firma en el chat (carita ASCII + nombre) ─────────────────────────
+  // No es un campo del frontmatter: va como bloque marcado al final del cuerpo, así sobrevive a cualquier destino.
+  const SIG_START = '<!-- firma:inicio -->';
+  const SIG_END = '<!-- firma:fin -->';
+  const SIG_MAX_LINES = 2;
+  const SIG_MAX_WIDTH = 24;
+  const FACE_PRESETS = [
+    // Clásicas
+    { id: 'smile', group: 'Clásicas', label: 'Sonrisa', face: ':)' },
+    { id: 'wink', group: 'Clásicas', label: 'Guiño', face: ';)' },
+    { id: 'grin', group: 'Clásicas', label: 'Risa', face: ':D' },
+    { id: 'happy', group: 'Clásicas', label: 'Feliz', face: '^_^' },
+    { id: 'kawaii', group: 'Clásicas', label: 'Simpático', face: '(•‿•)' },
+    { id: 'smug', group: 'Clásicas', label: 'Pícaro', face: '(¬‿¬)' },
+    { id: 'look', group: 'Clásicas', label: 'Mirada seria', face: '(ಠ_ಠ)' },
+    { id: 'shrug', group: 'Clásicas', label: 'Ni idea', face: '¯\\_(ツ)_/¯' },
+    // Con onda
+    { id: 'cool', group: 'Con onda', label: 'Canchero', face: '(⌐■_■)' },
+    { id: 'deal', group: 'Con onda', label: 'Se pone los lentes', face: '(•_•)>⌐■-■' },
+    { id: 'yay', group: 'Con onda', label: 'Festejo', face: '\\(^o^)/' },
+    { id: 'magic', group: 'Con onda', label: 'Magia', face: '(ノ◕ヮ◕)ノ*:･ﾟ✧' },
+    { id: 'strong', group: 'Con onda', label: 'Fuerza', face: 'ᕦ(ò_ó)ᕤ' },
+    { id: 'point', group: 'Con onda', label: 'Te señala', face: '(☞ﾟヮﾟ)☞' },
+    { id: 'flip', group: 'Con onda', label: 'Da vuelta la mesa', face: '(╯°□°)╯︵ ┻━┻' },
+    { id: 'mate', group: 'Con onda', label: 'Con mate', face: '(•‿•)🧉' },
+    { id: 'coffee', group: 'Con onda', label: 'Con café', face: '(•‿•)c[_]' },
+    { id: 'flower', group: 'Con onda', label: 'Con flor', face: '(◕‿◕✿)' },
+    // Animales
+    { id: 'bear', group: 'Animales', label: 'Osito', face: 'ʕ•ᴥ•ʔ' },
+    { id: 'kitty', group: 'Animales', label: 'Gatito', face: '(=^･ω･^=)' },
+    { id: 'cat', group: 'Animales', label: 'Gato', face: ' /\\_/\\\n( o.o )' },
+    { id: 'bunny', group: 'Animales', label: 'Conejo', face: '(\\_/)\n(•.•)' },
+    { id: 'owl', group: 'Animales', label: 'Búho', face: ' ,___,\n (O,O)' },
+    { id: 'frog', group: 'Animales', label: 'Rana', face: ' @..@\n(----)' },
+    { id: 'pig', group: 'Animales', label: 'Chanchito', face: '^(oo)^' },
+    { id: 'fish', group: 'Animales', label: 'Pez', face: '><(((º>' },
+    { id: 'bat', group: 'Animales', label: 'Murciélago', face: '/|\\ ^._.^ /|\\' },
+    // Robots y tech
+    { id: 'robot', group: 'Robots y tech', label: 'Robot', face: '[o_o]' },
+    { id: 'bot2', group: 'Robots y tech', label: 'Robot con antena', face: '  _|_\n [°_°]' },
+    { id: 'dj', group: 'Robots y tech', label: 'Con auriculares', face: 'd[-_-]b' },
+    { id: 'shades', group: 'Robots y tech', label: 'Robot canchero', face: '[■_■]' },
+    { id: 'gun', group: 'Robots y tech', label: 'Apuntando', face: '[¬º-°]¬' },
+    { id: 'screen', group: 'Robots y tech', label: 'Monitor', face: ' .---.\n |o_o|' },
+    { id: 'alien', group: 'Robots y tech', label: 'Alien', face: ' _/\\_\n(◕‿◕)' },
+    { id: 'ghost', group: 'Robots y tech', label: 'Fantasma', face: ' .-.\n(o o)' },
+    // Con sombrero
+    { id: 'king', group: 'Con sombrero', label: 'Rey', face: '  ♔\n(•‿•)' },
+    { id: 'wizard', group: 'Con sombrero', label: 'Mago', face: '  /\\\n (•_•)' },
+    { id: 'party', group: 'Con sombrero', label: 'De fiesta', face: '  *\n (^▽^)' },
+    { id: 'chef', group: 'Con sombrero', label: 'Chef', face: ' (___)\n (•‿•)' },
+    { id: 'cowboy', group: 'Con sombrero', label: 'Vaquero', face: ' _|‾|_\n (•_•)' },
+    { id: 'grad', group: 'Con sombrero', label: 'Graduado', face: ' _[]_\n (•‿•)' },
+  ];
+  // La carita ASCII sale del MISMO modelo que la pixelada del estudio (faceModel + misma semilla):
+  // sombrero = modelo, ojos = esfuerzo, boca = modo de permisos, orejas = variante, ancho de cabeza = modelo.
+  function hashStr(str) { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; }
+  function rng(seed) { let a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function faceSeed(name, variant) { return hashStr(name || 'agente') + (variant || 0) * 7919; }
+  const ASCII_EYES = { low: ['-', '-'], medium: ['•', '•'], high: ['o', 'o'], xhigh: ['ò', 'ó'], max: ['◉', '◉'] };
+  const ASCII_MOUTH = { unset: '_', 'default': '_', acceptEdits: '‿', auto: '▽', dontAsk: 'ω', bypassPermissions: '∀', plan: 'o' };
+  const ASCII_HAT = { haiku: '\\|/', sonnet: '.-o-.', opus: 'VVV', fable: '_/*\\_', inherit: "''", unset: "''" };
+  const ASCII_PAD = { haiku: '', sonnet: ' ', opus: ' ', fable: ' ', inherit: ' ', unset: ' ' };
+  // Aspecto (solo estética, no va al YAML): bichito, sombrero y lentes. Se guarda en la firma para poder recuperarlo.
+  const CREATURES = ['cara', 'calamar', 'cangrejo', 'pulpo'];
+  const HATS = ['auto', 'ninguno', 'gorra', 'galera', 'corona', 'mago', 'chef'];
+  const GLASSES = ['ninguno', 'redondos', 'sol', 'nerd'];
+  const LOOK_DEFAULT = { creature: 'cara', hat: 'auto', glasses: 'ninguno' };
+  const ASCII_HAT_PICK = { gorra: 'c==', galera: '_█_', corona: 'VVV', mago: '_/*\\_', chef: '(__)' };
+  const ASCII_GLASS = { redondos: 'ʘ', sol: '■', nerd: '□' };
+  function normLook(look) {
+    look = look || {};
+    return { creature: CREATURES.indexOf(look.creature) !== -1 ? look.creature : 'cara',
+      hat: HATS.indexOf(look.hat) !== -1 ? look.hat : 'auto',
+      glasses: GLASSES.indexOf(look.glasses) !== -1 ? look.glasses : 'ninguno' };
+  }
+  /** Carita ASCII equivalente a la pixelada. opts: { lines: 1|2, variant: n, look: {creature, hat, glasses} }. */
+  function asciiFace(fm, opts) {
+    fm = fm || {}; opts = opts || {};
+    const look = normLook(opts.look);
+    const m = faceModel(fm);
+    const rand = rng(faceSeed(fm.name, opts.variant));
+    const ear = Math.floor(rand() * 3);
+    const blush = rand() < 0.5;
+    const eff = m.effort === 'unset' ? 'medium' : m.effort;
+    let eyes = ASCII_EYES[eff] || ASCII_EYES.medium;
+    if (ASCII_GLASS[look.glasses]) eyes = [ASCII_GLASS[look.glasses], ASCII_GLASS[look.glasses]];
+    const mouth = ASCII_MOUTH[m.mode] || ASCII_MOUTH.unset;
+    const pad = ASCII_PAD[m.model] !== undefined ? ASCII_PAD[m.model] : ' ';
+    const cheek = blush && pad ? '˶' : pad;
+    const inner = cheek + eyes[0] + mouth + eyes[1] + cheek;
+    let head;
+    if (look.creature === 'calamar') head = '(' + inner + ')ʃʃ';
+    else if (look.creature === 'cangrejo') head = '(\\/)(' + inner + ')(\\/)';
+    else if (look.creature === 'pulpo') head = '~(' + inner + ')~';
+    else head = ear === 1 ? 'ʕ' + inner + 'ʔ' : (ear === 2 ? 'd(' + inner + ')b' : '(' + inner + ')');
+    if (opts.lines === 1) return head;
+    let hat;
+    if (look.hat === 'auto') hat = ASCII_HAT[m.model] || ASCII_HAT.unset;
+    else hat = ASCII_HAT_PICK[look.hat] || '';
+    if (!hat && look.creature === 'calamar') hat = '/\\';
+    if (!hat) return head;
+    // centrar el sombrero sobre la cabeza (sin contar tentáculos ni pinzas)
+    const headStart = look.creature === 'cangrejo' ? 4 : (look.creature === 'pulpo' ? 1 : 0);
+    const headW = Array.from(inner).length + 2, hw = Array.from(hat).length;
+    return ' '.repeat(Math.max(0, headStart + Math.floor((headW - hw) / 2))) + hat + '\n' + head;
+  }
+  function autoFace(fm) { return asciiFace(fm, { lines: 2 }); }
+  /** Deja la carita en 1 línea (la última, la de la cara) o en 2. */
+  function faceLines(face, lines) {
+    const c = cleanFace(face);
+    return lines === 1 ? c.split('\n').pop() : c;
+  }
+  /** Si la carita es la del constructor, devuelve { lines, variant }; si no, null. */
+  function matchAsciiFace(fm, face, maxVariant, look) {
+    const c = cleanFace(face);
+    for (let v = 0; v <= (maxVariant || 30); v++) {
+      for (const n of [1, 2]) if (cleanFace(asciiFace(fm, { lines: n, variant: v, look: look })) === c) return { lines: n, variant: v };
+    }
+    return null;
+  }
+  /** Normaliza la carita: sin backticks, sin espacios al final, máximo 2 líneas no vacías. */
+  function cleanFace(face) {
+    const lines = String(face || '').replace(/`/g, "'").replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+$/, ''); });
+    while (lines.length && !lines[0].trim()) lines.shift();
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return lines.slice(0, SIG_MAX_LINES).join('\n');
+  }
+  function faceIssues(face) {
+    const raw = String(face || '').replace(/\r/g, '').split('\n').filter(function (l) { return l.trim(); });
+    const out = [];
+    if (!raw.length) out.push('La carita está vacía.');
+    if (raw.length > SIG_MAX_LINES) out.push('Máximo ' + SIG_MAX_LINES + ' líneas: se usan solo las primeras.');
+    if (raw.some(function (l) { return Array.from(l).length > SIG_MAX_WIDTH; })) out.push('Alguna línea pasa los ' + SIG_MAX_WIDTH + ' caracteres: en el celular se puede cortar.');
+    if (/`/.test(String(face || ''))) out.push('Los backticks (`) se cambian por comillas simples para no romper el formato.');
+    return out;
+  }
+  // Estilo de la firma: negrita (solo 1 línea; en un bloque de código no se aplica) y emoji del color del agente.
+  const COLOR_EMOJI = { red: '🔴', blue: '🔵', green: '🟢', yellow: '🟡', purple: '🟣', orange: '🟠', pink: '🩷', cyan: '🩵' };
+  const EMOJI_PAD = '   '; // un emoji ocupa ~2 columnas + el espacio: así el sombrero sigue centrado
+  /** La firma tal como aparece en el chat. opts: { bold, emoji } (emoji = el emoji ya resuelto, o vacío). */
+  function signatureText(face, name, opts) {
+    opts = opts || {};
+    const lines = cleanFace(face).split('\n');
+    const last = lines.length - 1;
+    lines[last] += ' - ' + (name || 'agente');
+    if (opts.emoji) {
+      lines[last] = opts.emoji + ' ' + lines[last];
+      for (let i = 0; i < last; i++) lines[i] = EMOJI_PAD + lines[i];
+    }
+    if (opts.bold && lines.length === 1) lines[0] = '**' + lines[0] + '**';
+    return lines.join('\n');
+  }
+  function signatureBlock(face, name, opts) {
+    const sig = signatureText(face, name, opts);
+    const two = sig.indexOf('\n') !== -1;
+    const how = two
+      ? 'Empezá SIEMPRE cada respuesta con esta firma, copiada tal cual dentro de un bloque de código de tipo text (así no se desarman los espacios), y seguí con tu respuesta debajo:'
+      : 'Empezá SIEMPRE cada respuesta con esta línea, copiada tal cual como texto común (sin comillas ni bloque de código' + (/^\*\*/.test(sig) ? ', con la negrita' : '') + '), y dejá una línea en blanco antes de seguir:';
+    const lk = opts && opts.look ? normLook(opts.look) : null;
+    return [SIG_START + (lk ? '\n<!-- carita: ' + lk.creature + ' ' + lk.hat + ' ' + lk.glasses + ' -->' : ''), '## Firma', how, '', two ? '```text\n' + sig + '\n```' : sig, '',
+      'Si trabajás como subagente, poné la firma igual al inicio de tu informe final.', SIG_END].join('\n');
+  }
+  /** Separa el bloque de firma del cuerpo. Devuelve { body, face, bold, emoji } (face = null si no hay firma). */
+  function extractSignature(body) {
+    const text = String(body || '');
+    const a = text.indexOf(SIG_START), b = text.indexOf(SIG_END);
+    if (a === -1 || b === -1 || b < a) return { body: text, face: null, bold: false, emoji: false, look: null };
+    const inner = text.slice(a + SIG_START.length, b);
+    const lm = inner.match(/<!-- carita: (\S+) (\S+) (\S+) -->/);
+    const look = lm ? normLook({ creature: lm[1], hat: lm[2], glasses: lm[3] }) : null;
+    let sig;
+    const fence = inner.match(/```text\n([\s\S]*?)\n```/);
+    if (fence) sig = fence[1];
+    else {
+      const ls = inner.split('\n').map(function (l) { return l.replace(/\s+$/, ''); });
+      const i = ls.findIndex(function (l) { return /^Empezá SIEMPRE/.test(l); });
+      sig = (i !== -1 ? ls.slice(i + 1) : ls).filter(function (l) { return l.trim(); })[0] || '';
+    }
+    let bold = false, emoji = false;
+    const bm = sig.match(/^\*\*([\s\S]*)\*\*$/);
+    if (bm && sig.indexOf('\n') === -1) { bold = true; sig = bm[1]; }
+    const lines = sig.split('\n');
+    const last = lines.length - 1;
+    Object.keys(COLOR_EMOJI).some(function (c) {
+      const pre = COLOR_EMOJI[c] + ' ';
+      if (lines[last].indexOf(pre) !== 0) return false;
+      emoji = true; lines[last] = lines[last].slice(pre.length);
+      for (let i = 0; i < last; i++) if (lines[i].indexOf(EMOJI_PAD) === 0) lines[i] = lines[i].slice(EMOJI_PAD.length);
+      return true;
+    });
+    lines[last] = lines[last].replace(/ - [^\n]*$/, '');
+    const rest = (text.slice(0, a).replace(/\s+$/, '') + '\n' + text.slice(b + SIG_END.length).replace(/^\s+/, '')).replace(/^\n+|\s+$/g, '');
+    return { body: rest ? rest + '\n' : '', face: cleanFace(lines.join('\n')), bold: bold, emoji: emoji, look: look };
+  }
+  /** Cuerpo final: el cuerpo sin firma + el bloque de firma (si face no es null). opts: { bold, emoji }. */
+  function withSignature(body, face, name, opts) {
+    const base = extractSignature(body).body.replace(/\s+$/, '');
+    if (face === null || face === undefined || !cleanFace(face)) return base ? base + '\n' : '';
+    return (base ? base + '\n\n' : '') + signatureBlock(face, name, opts) + '\n';
+  }
+
+  return {
+    DOCS: DOCS,
+    COLORS: COLORS,
+    MODEL_ALIASES: MODEL_ALIASES,
+    PERMISSION_MODES: PERMISSION_MODES,
+    EFFORTS: EFFORTS,
+    MEMORY_SCOPES: MEMORY_SCOPES,
+    ISOLATIONS: ISOLATIONS,
+    HOOK_EVENTS: HOOK_EVENTS,
+    MCP_TYPES: MCP_TYPES,
+    CACHE_TTLS: CACHE_TTLS,
+    SCOPES: SCOPES,
+    FIELD_ORDER: FIELD_ORDER,
+    FIELDS: FIELDS,
+    TOOLS: TOOLS,
+    SLOT_ORDER: SLOT_ORDER,
+    PRESETS: PRESETS,
+    BODY_SKELETON: BODY_SKELETON,
+    parseToolList: parseToolList,
+    toolBase: toolBase,
+    toolCategory: toolCategory,
+    parseYaml: parseYaml,
+    emitFrontmatter: emitFrontmatter,
+    emitAgentFile: emitAgentFile,
+    parseAgentFile: parseAgentFile,
+    validate: validate,
+    validateAgentFile: validateAgentFile,
+    sortDiagnostics: sortDiagnostics,
+    toCliJson: toCliJson,
+    agentPath: agentPath,
+    faceModel: faceModel,
+    FACE_PRESETS: FACE_PRESETS,
+    SIG_MAX_LINES: SIG_MAX_LINES,
+    SIG_MAX_WIDTH: SIG_MAX_WIDTH,
+    autoFace: autoFace,
+    asciiFace: asciiFace,
+    CREATURES: CREATURES,
+    HATS: HATS,
+    GLASSES: GLASSES,
+    LOOK_DEFAULT: LOOK_DEFAULT,
+    normLook: normLook,
+    faceLines: faceLines,
+    matchAsciiFace: matchAsciiFace,
+    faceSeed: faceSeed,
+    cleanFace: cleanFace,
+    faceIssues: faceIssues,
+    signatureText: signatureText,
+    signatureBlock: signatureBlock,
+    extractSignature: extractSignature,
+    withSignature: withSignature,
+    COLOR_EMOJI: COLOR_EMOJI,
+    GLOSSARY: GLOSSARY,
+    PLUGIN_IGNORED: PLUGIN_IGNORED,
+    describePrompt: describePrompt,
+    configFromDescription: configFromDescription,
+    pluginNameIssues: pluginNameIssues,
+    principalCommand: principalCommand,
+    pluginFiles: pluginFiles,
+    zipFiles: zipFiles,
+    suggest: suggest,
+    PLAIN: PLAIN,
+    TOOL_GROUPS: TOOL_GROUPS,
+    TOOL_PLAIN: TOOL_PLAIN,
+    SCOPE_PLAIN: SCOPE_PLAIN,
+    MODEL_PLAIN: MODEL_PLAIN,
+    MODE_PLAIN: MODE_PLAIN,
+    RISK_LABEL: RISK_LABEL,
+    slugify: slugify,
+    mcpToolPattern: mcpToolPattern,
+    mcpNames: mcpNames,
+    parseMcpInventory: parseMcpInventory,
+    summarizeAccess: summarizeAccess,
+    accessCard: accessCard,
+  };
+});

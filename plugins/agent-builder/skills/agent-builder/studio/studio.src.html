@@ -1,0 +1,2658 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fábrica de agentes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+/* Concepto: papel cálido y tinta, con terracota como único color de acción (estética Claude, pedida por el usuario).
+   El escenario del agente es un panel oscuro fijo; el color elegido para el agente tiñe su brillo.
+   Formulario en lenguaje simple: cada permiso es una decisión con su explicación y su nivel de riesgo. */
+:root {
+  --bg: #F4F2EA; --surface: #FCFBF7; --surface-2: #EFEDE3; --ink: #1F1E1B; --muted: #66645C; --line: #DDD9CB;
+  --accent: #B4532F; --accent-ink: #FFFFFF; --accent-soft: #F6E3DA; --accent-line: #E3B5A2; --brand: #D97757;
+  --ok: #2B6E45; --ok-soft: #E1EEE4; --warn: #85530A; --warn-soft: #F5E8CC; --err: #A5322A; --err-soft: #F6DCD7;
+  --stage: #2A2823; --stage-ink: #F2EFE6; --stage-muted: #B0AC9F; --stage-line: #43403A;
+  --code-bg: #EFEDE3; --code-ink: #2A2823;
+  --agent: #9A9486;
+  --font-display: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1E1D1A; --surface: #272622; --surface-2: #302E2A; --ink: #F0EDE4; --muted: #ABA79B; --line: #423F39;
+    --accent: #D97757; --accent-ink: #1E1D1A; --accent-soft: #3B2A22; --accent-line: #6B4636; --brand: #D97757;
+    --ok: #7BD39C; --ok-soft: #22352A; --warn: #E6B65C; --warn-soft: #3A3120; --err: #FF9A8F; --err-soft: #40242A;
+    --stage: #151412; --stage-ink: #F2EFE6; --stage-muted: #A9A598; --stage-line: #34322D;
+    --code-bg: #1A1917; --code-ink: #E8E4D8;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1E1D1A; --surface: #272622; --surface-2: #302E2A; --ink: #F0EDE4; --muted: #ABA79B; --line: #423F39;
+  --accent: #D97757; --accent-ink: #1E1D1A; --accent-soft: #3B2A22; --accent-line: #6B4636; --brand: #D97757;
+  --ok: #7BD39C; --ok-soft: #22352A; --warn: #E6B65C; --warn-soft: #3A3120; --err: #FF9A8F; --err-soft: #40242A;
+  --stage: #151412; --stage-ink: #F2EFE6; --stage-muted: #A9A598; --stage-line: #34322D;
+  --code-bg: #1A1917; --code-ink: #E8E4D8;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.55 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 26px calc(92px + env(safe-area-inset-bottom, 0px));
+}
+code, pre, .mono { font-family: var(--font-mono); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4 { text-wrap: balance; }
+
+.wrap { max-width: 1240px; margin: 0 auto; }
+.top { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: end; justify-content: space-between; margin-bottom: 22px; }
+.top h1 { font: 600 34px/1.08 var(--font-display); letter-spacing: -.012em; margin: 0 0 8px; }
+.top p { margin: 0; color: var(--muted); max-width: 60ch; font-size: 16px; }
+.top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 9px 15px; border-radius: 10px; cursor: pointer; font-weight: 500; font-size: 14px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.small { padding: 5px 11px; font-size: 13px; border-radius: 8px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+select, input[type=text], input[type=number], textarea {
+  font: 14px/1.45 var(--font-body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; width: 100%; min-width: 0;
+}
+select { width: auto; max-width: 100%; }
+textarea { resize: vertical; }
+#f-body { font-size: 14px; line-height: 1.6; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .85; }
+input[type=text]:focus, input[type=number]:focus, textarea:focus, select:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
+
+/* ── Layout ── */
+.layout { display: flex; flex-direction: column; gap: 18px; }
+.side { display: contents; }
+#stage { order: 1; } #form { order: 2; } #output { order: 3; }
+@media (min-width: 1020px) {
+  .stage-screen { max-width: 270px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 26px; align-items: start; }
+  #form { grid-column: 1; grid-row: 1; }
+  .side {
+    display: flex; flex-direction: column; gap: 16px; grid-column: 2; grid-row: 1;
+    position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; padding: 0 6px 6px 0;
+  }
+}
+
+/* ── Escenario (carita) ── */
+.stage { background: var(--stage); color: var(--stage-ink); padding: 16px; border-radius: 16px; border: 1px solid var(--stage-line); }
+.stage-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font: 500 12px var(--font-body); letter-spacing: .08em; color: var(--stage-muted); text-transform: uppercase; }
+.stage-screen {
+  position: relative; width: 100%; max-width: 230px; margin: 0 auto; aspect-ratio: 41 / 50; background-color: #1D1C19; border-radius: 6px;
+  background-image: linear-gradient(45deg, rgba(255,255,255,.035) 25%, transparent 25%, transparent 75%, rgba(255,255,255,.035) 75%), linear-gradient(45deg, rgba(255,255,255,.035) 25%, transparent 25%, transparent 75%, rgba(255,255,255,.035) 75%);
+  background-size: 16px 16px; background-position: 0 0, 8px 8px;
+  box-shadow: 0 0 0 2px var(--agent), 0 0 40px 2px rgba(127,127,160,.25);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  .stage-screen { box-shadow: 0 0 0 2px var(--agent), 0 0 42px 2px color-mix(in srgb, var(--agent) 38%, transparent); }
+}
+#face { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 4px; image-rendering: pixelated; image-rendering: crisp-edges; image-rendering: pixelated; }
+.hot { position: absolute; padding: 0; background: transparent; border: 1px dashed transparent; cursor: pointer; border-radius: 2px; }
+.hot:hover, .hot:focus-visible { border-color: rgba(255,255,255,.85); background: rgba(255,255,255,.1); outline: none; }
+.plate { text-align: center; margin: 14px 0 2px; }
+.plate-name { display: block; font: 600 19px var(--font-display); overflow-wrap: anywhere; }
+.plate-sub { display: block; font: 400 12px var(--font-mono); color: var(--stage-muted); min-height: 1.4em; }
+.caption { min-height: 2.6em; margin: 6px 0 0; text-align: center; color: var(--stage-muted); font-size: 13px; }
+.status-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.pill { font: 500 12px var(--font-mono); padding: 2px 9px; border-radius: 99px; border: 1px solid currentColor; }
+.pill.err { color: var(--err); } .pill.warn { color: var(--warn); } .pill.ok { color: var(--ok); } .pill.info { color: var(--muted); }
+.stage .pill.err { color: #FF9A8F; } .stage .pill.warn { color: #E6B65C; } .stage .pill.ok { color: #7BD39C; } .stage .pill.info { color: var(--stage-muted); }
+.stage-tools { display: flex; gap: 8px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+.stage .btn { background: transparent; color: var(--stage-ink); border-color: #55514A; }
+.stage .btn:hover { border-color: var(--agent); }
+.legend { margin-top: 12px; border-top: 1px solid var(--stage-line); padding-top: 8px; font-size: 13px; }
+.legend summary { cursor: pointer; font: 500 12px var(--font-body); letter-spacing: .06em; color: var(--stage-muted); text-transform: uppercase; }
+.legend ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.legend li { display: grid; grid-template-columns: 1fr auto; gap: 8px; color: var(--stage-ink); }
+.legend li span:last-child { font-family: var(--font-mono); font-size: 12px; color: var(--stage-muted); text-align: right; }
+.legend li.on span:last-child { color: #7BD39C; } .legend li.inherit span:last-child { color: #E6B65C; }
+.legend h4 { margin: 10px 0 2px; font: 600 12px var(--font-body); color: var(--stage-muted); }
+
+/* ── Formulario ── */
+.sec { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.sec + .sec { margin-top: 14px; }
+.sec > summary { cursor: pointer; padding: 16px 20px; list-style: none; display: flex; gap: 10px; align-items: baseline; }
+.sec > summary::-webkit-details-marker { display: none; }
+.sec > summary::before { content: '▸'; color: var(--accent); display: inline-block; transition: transform .12s; flex: none; }
+.sec[open] > summary::before { transform: rotate(90deg); }
+.sec-title { font: 600 20px/1.2 var(--font-display); }
+.sec > summary .hint { font-size: 13.5px; color: var(--muted); margin-left: auto; text-align: right; }
+.sec-body { padding: 2px 20px 22px; display: grid; gap: 22px; }
+.sec-intro { margin: 0; color: var(--muted); max-width: 64ch; }
+#form { counter-reset: sec; }
+#form > .sec > summary .sec-title::before { counter-increment: sec; content: counter(sec) '. '; color: var(--accent); }
+.sec-body:has(> .step) { gap: 8px; }
+.step { gap: 0; border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--surface); }
+.step.is-open { border-color: var(--accent); }
+.step-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px; cursor: pointer; border-radius: 12px; }
+.step-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.step-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; border: 1.5px solid var(--line); color: var(--muted); }
+.step.is-set .step-n { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); font-size: 0; }
+.step.is-set .step-n::after { content: '✓'; font-size: 14px; }
+.step.is-missing .step-n { border-color: var(--err); color: var(--err); }
+.step-label { font-weight: 600; font-size: 15.5px; }
+.step-val { margin-left: auto; font-size: 13.5px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; font-family: var(--font-mono); }
+.step-chev { flex: none; color: var(--accent); transition: transform .12s; }
+.step.is-open .step-chev { transform: rotate(90deg); }
+.step-body { display: grid; gap: 10px; padding: 0 14px 14px; }
+.step-body > .field-head .field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.step-next { display: flex; justify-content: flex-end; padding-top: 4px; }
+@media (max-width: 600px) { .step-val { max-width: 42%; } }
+.sec h4.grp { margin: 6px 0 -8px; font: 600 12px var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.field { display: grid; gap: 8px; padding: 2px; border-radius: 10px; }
+.field.flash { animation: flash 1.3s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 5px var(--accent); background: var(--accent-soft); } to { box-shadow: 0 0 0 5px transparent; background: transparent; } }
+.field-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.field-label { font-weight: 600; font-size: 15.5px; }
+.what { margin: 0; color: var(--muted); font-size: 14px; max-width: 66ch; }
+.key { font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border-radius: 5px; }
+.badge { font: 500 11px var(--font-mono); padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.badge.req { color: var(--err); border-color: var(--err); font-family: var(--font-body); }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tech > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); width: fit-content; }
+.tech .help { margin: 6px 0 0; font-size: 13px; color: var(--muted); max-width: 70ch; }
+.help { margin: 0; font-size: 13px; color: var(--muted); }
+.help .omit { display: block; margin-top: 2px; }
+.help .omit::before { content: 'Si no lo definís: '; font-weight: 600; }
+.more > summary { cursor: pointer; font-size: 13.5px; color: var(--accent); width: fit-content; }
+.more { display: grid; gap: 8px; }
+.more[open] > summary { margin-bottom: 4px; }
+.counter { font: 12px var(--font-mono); color: var(--muted); text-align: right; }
+.slug { margin: 0; font-size: 13px; color: var(--muted); }
+.slug code { color: var(--ink); background: var(--surface-2); padding: 1px 6px; border-radius: 5px; }
+.stack { display: grid; gap: 8px; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; }
+#f-maxTurns { max-width: 160px; }
+
+/* riesgo */
+.risk { font: 500 11.5px var(--font-body); padding: 1px 9px; border-radius: 99px; display: inline-block; justify-self: start; white-space: nowrap; }
+.risk.bajo { color: var(--ok); background: var(--ok-soft); }
+.risk.medio { color: var(--warn); background: var(--warn-soft); }
+.risk.alto { color: var(--err); background: var(--err-soft); }
+
+/* plantillas */
+.tpl { display: grid; gap: 14px; }
+.tpl h4.grp { margin: 0 0 -4px; }
+.tpl-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); margin-bottom: 18px; }
+.tpl-grid:last-child { margin-bottom: 0; }
+.tpl-card { text-align: left; border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; align-content: start; }
+.tpl-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+.tpl-card b { font: 600 16px/1.25 var(--font-display); }
+.tpl-card small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.tpl-team { font-size: 11.5px; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
+.tpl-card .risk { margin-top: 4px; }
+
+/* selectores */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); max-width: 100%; }
+.seg-opt { position: relative; cursor: pointer; }
+.seg-opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.seg-opt span { display: block; padding: 6px 12px; font: 500 13px var(--font-body); color: var(--muted); border-radius: 7px; }
+.seg-opt input:checked + span { background: var(--accent); color: var(--accent-ink); }
+.seg-opt input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw { position: relative; }
+.sw input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.sw span { display: block; width: 34px; height: 34px; border-radius: 50%; background: var(--c); border: 2px solid transparent; box-shadow: inset 0 0 0 2px rgba(0,0,0,.14); }
+.sw input:checked + span { border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); }
+.sw input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.sw.none span { background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, var(--line) 6px 8px); }
+
+.opt-cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); }
+.opt { position: relative; cursor: pointer; display: block; }
+.opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.opt .c { display: grid; gap: 3px; align-content: start; height: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); }
+.opt .c b { font-weight: 600; font-size: 14.5px; }
+.opt .c small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.opt .c code { font-size: 11.5px; color: var(--muted); }
+.opt:hover .c { border-color: var(--accent-line); }
+.opt input:checked + .c { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.opt input:focus-visible + .c { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* herramientas permitidas */
+.chip-groups { display: grid; gap: 8px; }
+.chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.grp-name { display: flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 600; width: 150px; flex: none; }
+.chip { position: relative; cursor: pointer; }
+.chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.chip span { display: block; padding: 4px 10px; font: 500 12.5px var(--font-mono); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); }
+.chip input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.chip input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.tools.is-inherit .chip span { border-style: dashed; opacity: .75; }
+.note { font-size: 13.5px; padding: 9px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--ink); margin: 0; }
+.note.soft { background: var(--surface-2); }
+
+/* herramientas bloqueadas */
+.blocklist { display: grid; gap: 12px; }
+.bl-group { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); }
+.bl-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.bl-head b { font-weight: 600; font-size: 14.5px; }
+.bl-head small { color: var(--muted); font-size: 13px; }
+.bl-head .btn { margin-left: auto; }
+.bl-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 6px 6px; border-radius: 8px; cursor: pointer; }
+.bl-row:hover { background: var(--surface-2); }
+.bl-row input { margin: 3px 0 0; width: 17px; height: 17px; accent-color: var(--accent); }
+.bl-txt { display: grid; gap: 1px; min-width: 0; }
+.bl-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.bl-line b { font-weight: 500; }
+.bl-line code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.bl-txt small { color: var(--muted); font-size: 13px; }
+
+/* conectores */
+.mcp-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mcp-status { margin: 0; font-size: 13px; color: var(--muted); }
+.mcp-list { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 6px; background: var(--bg); }
+.mcp-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 8px; border-radius: 8px; cursor: pointer; }
+.mcp-row:hover { background: var(--surface-2); }
+.mcp-row input { margin: 3px 0 0; width: 17px; height: 17px; accent-color: var(--accent); }
+.mcp-row .bl-line b { font-weight: 600; }
+.mcp-empty { margin: 0; padding: 12px; color: var(--muted); font-size: 14px; }
+.tag-chip { font: 500 11.5px var(--font-mono); padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: var(--surface); }
+.tag-chip.warn { color: var(--warn); border-color: currentColor; }
+.add-row { display: flex; gap: 8px; }
+.how { font-size: 13.5px; color: var(--muted); }
+.how ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.how code { color: var(--ink); background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-size: 12.5px; }
+
+/* interruptores y funciones */
+.feature { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--bg); }
+.switch-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; cursor: pointer; font-weight: 500; }
+input[role=switch] { appearance: none; -webkit-appearance: none; width: 40px; height: 24px; border-radius: 99px; background: var(--line); position: relative; cursor: pointer; flex: none; margin: 0; border: 0; transition: background .15s; }
+input[role=switch]::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+input[role=switch]:checked { background: var(--accent); }
+input[role=switch]:checked::after { transform: translateX(16px); }
+input[role=switch]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* asistente de Claude */
+.assist { border: 1px dashed var(--accent-line); border-radius: 12px; background: var(--bg); }
+.assist > summary { cursor: pointer; padding: 9px 12px; display: flex; gap: 8px; align-items: center; font-weight: 500; font-size: 14px; color: var(--accent); list-style: none; }
+.assist > summary::-webkit-details-marker { display: none; }
+.assist > summary svg { flex: none; }
+.as-body { padding: 2px 12px 12px; display: grid; gap: 8px; }
+.as-body .help { margin: 0; }
+.as-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.as-msg { margin: 0; font-size: 13.5px; color: var(--muted); min-height: 1.3em; }
+.as-out { white-space: pre-wrap; overflow-wrap: anywhere; font: 13.5px/1.55 var(--font-body); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; max-height: 280px; overflow: auto; }
+.as-fallback { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.as-fallback textarea { min-height: 90px; }
+
+/* ajustes avanzados */
+.sec.adv { background: transparent; border-style: dashed; }
+.adv-count { font: 500 12px var(--font-body); padding: 1px 9px; border-radius: 99px; color: var(--accent); background: var(--accent-soft); }
+.adv-count:empty { display: none; }
+.rows { display: grid; gap: 10px; }
+.rowbox { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 10px; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: center; position: relative; }
+.rowbox .rm { justify-self: end; }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.tags { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; padding: 0; }
+.tags li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 8px; font: 500 12.5px var(--font-mono); }
+.tags button { border: 0; background: transparent; cursor: pointer; padding: 0 5px; color: var(--muted); font-size: 16px; line-height: 1; }
+
+/* ── Salida ── */
+.out { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.out h2 { font: 600 18px var(--font-display); margin: 0 0 8px; }
+.dest { margin: 0 0 12px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.dest code { color: var(--ink); background: var(--surface-2); padding: 2px 7px; border-radius: 6px; overflow-wrap: anywhere; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.tab { border: 0; background: transparent; padding: 7px 12px; cursor: pointer; font-weight: 500; font-size: 13.5px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); }
+.code { font: 12.5px/1.55 var(--font-mono); background: var(--code-bg); color: var(--code-ink); padding: 12px; border-radius: 10px; overflow: auto; max-height: 380px; margin: 0; white-space: pre; tab-size: 2; }
+.code .k { color: var(--accent); } .code .fence { color: var(--muted); }
+.diags { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 380px; overflow: auto; }
+.diag { display: grid; grid-template-columns: auto 1fr; gap: 8px; font-size: 13px; align-items: baseline; }
+.diag .lv { font: 600 10.5px var(--font-mono); padding: 1px 6px; border-radius: 5px; border: 1px solid currentColor; text-transform: uppercase; }
+.diag.error .lv { color: var(--err); } .diag.warn .lv { color: var(--warn); } .diag.info .lv { color: var(--muted); }
+.diag button { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; color: var(--ink); }
+.diag button:hover { text-decoration: underline; }
+.diag .f { font-family: var(--font-mono); color: var(--accent); }
+.omitted summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 10px; }
+.omitted ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.omitted code { color: var(--accent); }
+
+/* resumen en lenguaje simple */
+.sum { display: grid; gap: 14px; }
+.verdict { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; }
+.verdict.bajo { background: var(--ok-soft); color: var(--ok); }
+.verdict.medio { background: var(--warn-soft); color: var(--warn); }
+.verdict.alto { background: var(--err-soft); color: var(--err); }
+.verdict b { font-size: 15px; }
+.verdict p { margin: 2px 0 0; color: var(--ink); font-size: 13.5px; }
+.v-dot { width: 11px; height: 11px; border-radius: 50%; background: currentColor; margin-top: 6px; flex: none; }
+.sum-cols { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+.sum h3 { margin: 0; font: 600 12px var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sum ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.sum li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: baseline; }
+.sum li::before { content: '✓'; color: var(--ok); font-weight: 700; }
+.sum .no li::before { content: '✕'; color: var(--muted); }
+.sum .checks li.bad::before { content: '✕'; color: var(--warn); }
+.sum .notes li::before { content: '•'; color: var(--muted); }
+.sum .notes li.bad::before { color: var(--err); } .sum .notes li.warn::before { color: var(--warn); } .sum .notes li.good::before { color: var(--ok); }
+.sum li .risk { margin-left: 6px; font-size: 11px; }
+@media (max-width: 560px) { .sum-cols { grid-template-columns: 1fr; } }
+
+/* ── Barra inferior, toast, diálogo ── */
+.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line);
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.bar-in { max-width: 1240px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.bar-in .grow { margin-right: auto; font-size: 13px; color: var(--muted); }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg);
+  padding: 10px 15px; border-radius: 10px; font-size: 14px; max-width: calc(100vw - 32px); display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+#toast button { background: transparent; border: 1px solid currentColor; color: inherit; padding: 2px 9px; border-radius: 6px; cursor: pointer; }
+.credits { grid-column: 1 / -1; margin-top: 36px; padding: 18px 0 6px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+.credits-by { margin: 0; font-size: 14px; color: var(--muted); }
+.credits-brand { color: var(--ink); font-weight: 700; text-decoration: none; }
+.credits-brand b { color: #00A862; }
+:root[data-theme=dark] .credits-brand b { color: #00DC82; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .credits-brand b { color: #00DC82; } }
+.credits-tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+.credits-links { display: flex; flex-wrap: wrap; gap: 4px; }
+.credits-links a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: 13px; }
+.credits-links a:hover, .credits-links a:focus-visible { color: var(--ink); background: var(--surface-2); }
+@media (max-width: 600px) { .credits-links a span { display: none; } .credits { justify-content: center; text-align: center; } }
+dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(640px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(20, 18, 14, .6); }
+dialog h3 { margin: 0 0 8px; font: 600 20px var(--font-display); }
+dialog textarea { min-height: 200px; font: 12.5px/1.5 var(--font-mono); }
+dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
+/* Firma en el chat */
+.look-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; align-items: center; }
+.look-name { font-size: 13px; color: var(--muted); }
+.look .cr-seg { margin: 0; }
+.look .cr-seg .btn[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+@media (max-width: 600px) { .look-row { grid-template-columns: minmax(0, 1fr); } }
+.sig-box { display: grid; gap: 10px; margin-top: 4px; }
+.sig-chat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.sig-who { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.sig-pre { margin: 0; font: 400 15px/1.25 var(--font-mono); white-space: pre; overflow-x: auto; }
+.sig-ghost { display: block; margin-top: 6px; color: var(--muted); font-size: 14px; }
+.sig-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sig-chip { min-height: 44px; min-width: 44px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.sig-chip[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sig-mini { font: 12px/1.1 var(--font-mono); white-space: pre; display: block; text-align: left; }
+.sig-chip.main { display: grid; gap: 2px; justify-items: start; }
+.sig-tag { font-size: 11px; color: var(--muted); }
+.sig-more summary { cursor: pointer; font-size: 14px; font-weight: 500; padding: 6px 0; min-height: 44px; display: flex; align-items: center; }
+.sig-group { margin: 6px 0 10px; }
+.sig-gname { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.plate-ascii { margin: 10px auto 0; text-align: center; }
+.plate-ascii span { display: block; font-size: 11px; color: var(--stage-muted); margin-bottom: 4px; }
+.plate-ascii pre { display: inline-block; text-align: left; margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid var(--stage-line); font: 400 14px/1.25 var(--font-mono); white-space: pre; max-width: 100%; overflow-x: auto; }
+.sig-pre.is-bold, .plate-ascii pre.is-bold { font-weight: 800; }
+.cr-seg .btn:disabled[aria-pressed] { opacity: .45; }
+.sig-ta { font: 14px/1.35 var(--font-mono); min-height: 0; resize: vertical; }
+.nl { border: 1.5px solid var(--accent); border-radius: 16px; padding: 18px 18px 16px; margin: 0 0 18px; background: var(--surface); }
+.nl h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.15; }
+.nl-sub { margin: 0 0 12px; color: var(--muted); max-width: 70ch; }
+.nl-box { position: relative; }
+#nl-text, #nl-paste { width: 100%; font: 16px/1.5 var(--font-body); padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); resize: vertical; }
+#nl-paste { font: 13px/1.4 var(--font-mono); }
+.nl-live { margin: 6px 2px 0; color: var(--muted); font-style: italic; }
+.nl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.nl-msg { color: var(--muted); font-size: 14px; }
+#nl-mic { display: inline-flex; align-items: center; gap: 8px; }
+.mic-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+#nl-mic[aria-pressed=true] { border-color: var(--err); color: var(--err); }
+#nl-mic[aria-pressed=true] .mic-dot { background: var(--err); animation: micpulse 1s infinite; }
+@keyframes micpulse { 50% { opacity: .3; } }
+.nl-fallback { margin-top: 12px; display: grid; gap: 8px; }
+.nl-result { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 6px; }
+.nl-result h3 { margin: 0; font-size: 16px; }
+.nl-result ul { margin: 0; padding-left: 20px; }
+.nl-result .q { color: var(--accent); }
+.gl { border-bottom: 1.5px dotted var(--accent); cursor: help; }
+.gl:hover, .gl:focus-visible { background: var(--accent-soft); outline: none; border-radius: 3px; }
+.gl-sample { border-bottom: 1.5px dotted var(--accent); }
+#gl-pop { position: fixed; z-index: 60; width: min(340px, calc(100vw - 24px)); background: var(--surface); color: var(--ink); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.18); font-size: 14px; }
+#gl-pop p { margin: 0 0 6px; }
+#gl-pop .gl-t { font-weight: 700; }
+#gl-pop .gl-i { color: var(--muted); }
+#gl-pop .gl-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+#gl-dlg { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+#gl-search { width: 100%; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); margin-bottom: 10px; }
+#gl-list { margin: 0; display: grid; gap: 10px; }
+#gl-list .gl-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+#gl-list dt { font-weight: 700; margin-bottom: 2px; }
+#gl-list dd { margin: 0; font-size: 14px; }
+#gl-list dd.imp { color: var(--muted); margin-top: 4px; }
+#gl-list .gl-item.hit { border-color: var(--accent); }
+.chip span small { display: block; font: 400 10.5px var(--font-mono); opacity: .75; }
+.chip span b { font: 500 13px var(--font-body); }
+.impl { margin: 0; font-size: 13.5px; color: var(--ink); background: var(--surface-2); border-left: 3px solid var(--accent); padding: 8px 10px; border-radius: 0 8px 8px 0; }
+#create-dlg { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+.cr-path { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 6px 0 14px; }
+.cr-path .lbl { font-size: 13px; color: var(--muted); }
+.cr-path code { font: 600 15px/1.35 var(--font-mono); overflow-wrap: anywhere; flex: 1 1 260px; }
+.cr-errs { border: 1px solid var(--err); border-radius: 12px; padding: 10px 14px; margin: 0 0 14px; }
+.cr-errs p { margin: 0 0 6px; font-weight: 600; color: var(--err); }
+.cr-errs ul { margin: 0 0 8px; padding-left: 18px; font-size: 14px; }
+.cr-way { border-top: 1px solid var(--line); padding: 14px 0 4px; }
+.cr-way h4 { margin: 0 0 4px; font-size: 15px; }
+.cr-way .help { margin-bottom: 8px; }
+.cr-way .code { max-height: 180px; margin-bottom: 8px; }
+.cr-plugin { border: 1px solid var(--accent); border-radius: 12px; padding: 14px; margin-bottom: 6px; }
+.cr-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 6px 0 10px; }
+.cr-grid input { font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+@media (max-width: 600px) { .cr-grid { grid-template-columns: minmax(0, 1fr); } }
+.cr-seg { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.cr-seg .btn[aria-pressed=true] { border-color: var(--accent); background: var(--surface-2); font-weight: 600; }
+.cr-done { border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
+.cr-done p { margin: 0 0 4px; }
+.cr-done code { overflow-wrap: anywhere; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 560px) {
+  .bar-in { flex-wrap: nowrap; gap: 6px; }
+  .bar-in .grow { display: none; }
+  .bar-in .btn { flex: 1 1 auto; padding: 9px 8px; font-size: 13px; white-space: nowrap; }
+  .top h1 { font-size: 27px; }
+  .sec > summary .hint { display: none; }
+  .sec > summary { padding: 14px 16px; }
+  .sec-body { padding: 2px 16px 18px; }
+  .grp-name { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .field.flash { animation: none; background: var(--accent-soft); } .sec > summary::before, input[role=switch], input[role=switch]::after { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Fábrica de agentes</h1>
+      <p>Creá un asistente de IA para tu equipo, sin escribir código. Arranca con permisos mínimos y vos habilitás cada función sabiendo qué hace.</p>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btn-glossary" type="button">Glosario</button>
+      <button class="btn" id="btn-import" type="button">Importar un agente</button>
+      <button class="btn" id="btn-blank" type="button">Empezar en blanco</button>
+    </div>
+  </header>
+  <section class="nl" id="nl" aria-labelledby="nl-title">
+    <h2 id="nl-title">Contale qué agente querés</h2>
+    <p class="nl-sub">Escribilo o dictalo como se lo contarías a una persona: qué tiene que hacer, para quién, con qué información, qué no tiene que tocar y cómo querés que responda. Claude arma todos los pasos de abajo y después los revisás uno por uno.</p>
+    <div class="nl-box">
+      <label class="sr" for="nl-text">Descripción del agente</label>
+      <textarea id="nl-text" rows="5" placeholder="Ej: Quiero un asistente que se llame Ruben y responda dudas del personal sobre las políticas de la empresa. Tiene que buscar en los documentos de RR. HH. y en Google Drive, citar siempre de dónde saca cada dato y no puede modificar ni compartir nada. Si no sabe, que diga que no lo encuentra y derive a Recursos Humanos."></textarea>
+      <p class="nl-live" id="nl-live" aria-live="polite" hidden></p>
+    </div>
+    <div class="nl-actions">
+      <button class="btn" id="nl-mic" type="button" hidden aria-pressed="false"><span class="mic-dot" aria-hidden="true"></span><span id="nl-mic-txt">Dictar</span></button>
+      <button class="btn primary" id="nl-go" type="button">Armar el agente</button>
+      <button class="btn" id="nl-stop" type="button" hidden>Detener</button>
+      <span class="nl-msg" id="nl-msg" role="status" aria-live="polite"></span>
+    </div>
+    <div class="nl-fallback" id="nl-fallback" hidden>
+      <p class="help">Acá no puedo consultar a Claude directamente. Copiá el pedido, pegalo en el chat de Claude y traé su respuesta:</p>
+      <div class="row-actions" style="justify-content:flex-start"><button class="btn small" id="nl-copy" type="button">Copiar el pedido</button></div>
+      <label class="help" for="nl-paste">Respuesta de Claude (el JSON):</label>
+      <textarea id="nl-paste" rows="4" spellcheck="false"></textarea>
+      <div class="row-actions" style="justify-content:flex-start"><button class="btn small primary" id="nl-use" type="button">Usar esta respuesta</button></div>
+    </div>
+    <div class="nl-result" id="nl-result" hidden></div>
+  </section>
+
+  <main class="layout">
+    <div class="side">
+      <section class="stage" id="stage" aria-label="Carita del agente">
+        <div class="stage-head"><span>Tu agente</span><span id="seed-info"></span></div>
+        <div class="stage-screen" id="screen">
+          <canvas id="face" width="328" height="400" role="img" aria-label="Carita pixelada del agente"></canvas>
+        </div>
+        <div class="plate"><span class="plate-name" id="plate-name">sin-nombre</span><span class="plate-sub" id="plate-sub"></span></div>
+        <div class="plate-ascii" id="plate-ascii" hidden><span>En el chat</span><pre id="plate-ascii-txt"></pre></div>
+        <p class="caption" id="caption">Tocá una parte de la carita o un casillero del inventario para ir directo a esa opción.</p>
+        <div class="status-chips" id="status-chips" aria-live="polite"></div>
+        <div class="stage-tools">
+          <button class="btn small" id="btn-reroll" type="button">Otra variante</button>
+          <button class="btn small" id="btn-png" type="button">Guardar PNG</button>
+        </div>
+        <details class="legend">
+          <summary>Cómo se lee la carita</summary>
+          <h4>Cara</h4>
+          <ul id="legend-face"></ul>
+          <h4>Inventario</h4>
+          <ul id="legend-slots"></ul>
+        </details>
+      </section>
+
+      <section class="out" id="output" aria-label="Resultado">
+        <h2>Tu agente, en resumen</h2>
+        <p class="dest">Se guardará en <code id="dest-path"></code></p>
+        <div class="tabs" role="tablist" aria-label="Vistas del resultado">
+          <button class="tab" role="tab" id="tab-sum" aria-selected="true" aria-controls="panel-sum" type="button">Resumen</button>
+          <button class="tab" role="tab" id="tab-md" aria-selected="false" aria-controls="panel-md" type="button">Archivo</button>
+          <button class="tab" role="tab" id="tab-check" aria-selected="false" aria-controls="panel-check" type="button">Chequeo <span id="check-count"></span></button>
+          <button class="tab" role="tab" id="tab-json" aria-selected="false" aria-controls="panel-json" type="button">JSON</button>
+        </div>
+        <div id="panel-sum" role="tabpanel" aria-labelledby="tab-sum" class="sum"></div>
+        <div id="panel-md" role="tabpanel" aria-labelledby="tab-md" hidden><pre class="code" id="out-md" tabindex="0"></pre></div>
+        <div id="panel-check" role="tabpanel" aria-labelledby="tab-check" hidden>
+          <ul class="diags" id="diags"></ul>
+          <details class="omitted"><summary>Opciones que no definiste y qué pasa con ellas</summary><ul id="omitted"></ul></details>
+        </div>
+        <div id="panel-json" role="tabpanel" aria-labelledby="tab-json" hidden>
+          <p class="help" style="margin:0 0 8px">Para pasarlo a <code>claude --agents</code> (solo dura esa sesión).</p>
+          <pre class="code" id="out-json" tabindex="0"></pre>
+          <div class="row-actions" style="margin-top:8px"><button class="btn small" id="btn-copy-json" type="button">Copiar JSON</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div id="form" aria-label="Configuración del agente"></div>
+  </main>
+  <footer class="credits">
+    <p class="credits-by">Un desarrollo de <a class="credits-brand" href="https://boninerd.com" target="_blank" rel="noopener">Boni<b>Nerd</b></a> <span class="credits-tag">IA + IN</span> · por Diego Boni</p>
+    <nav class="credits-links" aria-label="Redes de BoniNerd">
+      <a href="https://boninerd.com" target="_blank" rel="noopener" aria-label="boninerd.com" title="boninerd.com"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3Z"/></svg><span>boninerd.com</span></a>
+      <a href="https://www.youtube.com/@DiegoBoniNerd" target="_blank" rel="noopener" aria-label="YouTube" title="YouTube"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.7 15.1V8.9L15.5 12l-5.8 3.1Z"/></svg><span>YouTube</span></a>
+      <a href="https://www.instagram.com/soydiegoboni" target="_blank" rel="noopener" aria-label="Instagram" title="Instagram"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><span>Instagram</span></a>
+      <a href="https://www.linkedin.com/in/diegoboni/" target="_blank" rel="noopener" aria-label="LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M4.5 3.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM3 9h3v12H3V9Zm6 0h2.9v1.7h.1c.4-.8 1.4-1.7 3-1.7 3.2 0 3.8 2.1 3.8 4.8V21h-3v-6.4c0-1.5 0-3.5-2.1-3.5s-2.5 1.7-2.5 3.4V21H9V9Z"/></svg><span>LinkedIn</span></a>
+      <a href="https://github.com/DiegoBoni" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.8 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5Z"/></svg><span>GitHub</span></a>
+    </nav>
+  </footer>
+</div>
+
+<div class="bar" role="toolbar" aria-label="Acciones">
+  <div class="bar-in">
+    <span class="grow" id="bar-status"></span>
+    <button class="btn" id="btn-copy-claude" type="button">Copiar para Claude</button>
+    <button class="btn" id="btn-download" type="button">Descargar</button>
+    <button class="btn" id="btn-copy" type="button">Copiar .md</button>
+    <button class="btn primary" id="btn-create" type="button">Crear agente</button>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="import-dlg" aria-labelledby="import-title">
+  <h3 id="import-title">Importar un agente existente</h3>
+  <label class="sr" for="import-text">Contenido del archivo .md</label>
+  <textarea id="import-text" placeholder="Pegá acá el contenido de un archivo .claude/agents/algo.md…"></textarea>
+  <p class="help" style="margin:8px 0 0">O elegí el archivo: <input id="import-file" type="file" accept=".md,text/markdown,text/plain"></p>
+  <p class="help" id="import-error" style="color:var(--err);margin:6px 0 0" hidden></p>
+  <div class="row-actions">
+    <button class="btn" id="import-cancel" type="button">Cancelar</button>
+    <button class="btn primary" id="import-ok" type="button">Cargar</button>
+  </div>
+</dialog>
+
+<dialog id="mcp-dlg" aria-labelledby="mcp-title">
+  <h3 id="mcp-title">Traer mis conectores (MCP)</h3>
+  <p class="help" style="margin:0 0 8px">Pegá el resultado de <code>claude mcp list</code>, el contenido de un <code>.mcp.json</code> o una lista de nombres. Solo se leen nombres y tipos: las claves y contraseñas se descartan y nada sale de esta página.</p>
+  <label class="sr" for="mcp-text">Lista de conectores</label>
+  <textarea id="mcp-text" placeholder="github: https://api.githubcopilot.com/mcp/ (HTTP) - ✓ Connected&#10;playwright: npx @playwright/mcp@latest - ✓ Connected"></textarea>
+  <p class="help" id="mcp-error" style="color:var(--err);margin:6px 0 0" hidden></p>
+  <div class="row-actions">
+    <button class="btn" id="mcp-cancel" type="button">Cancelar</button>
+    <button class="btn primary" id="mcp-ok" type="button">Traer conectores</button>
+  </div>
+</dialog>
+<dialog id="gl-dlg" aria-labelledby="gl-title">
+  <h3 id="gl-title">Glosario</h3>
+  <p class="help" style="margin:0 0 10px">Qué significa cada palabra técnica y qué implica elegirla. En el taller, las palabras <span class="gl-sample">subrayadas así</span> se pueden tocar para ver su explicación.</p>
+  <label class="sr" for="gl-search">Buscar en el glosario</label>
+  <input id="gl-search" type="search" placeholder="Buscar: conector, permisos, caché…" autocomplete="off">
+  <dl id="gl-list"></dl>
+  <div class="row-actions"><button class="btn" id="gl-close" type="button">Cerrar</button></div>
+</dialog>
+<div id="gl-pop" role="dialog" aria-modal="false" aria-labelledby="gl-pop-t" hidden>
+  <p class="gl-t" id="gl-pop-t"></p><p class="gl-p"></p><p class="gl-i"><b>Qué implica:</b> <span></span></p>
+  <div class="gl-actions"><button class="btn small" type="button" id="gl-pop-all">Ver glosario</button><button class="btn small" type="button" id="gl-pop-close">Cerrar</button></div>
+</div>
+<dialog id="create-dlg" aria-labelledby="create-title">
+  <h3 id="create-title">Crear el agente</h3>
+  <div id="create-body"></div>
+  <div class="row-actions"><button class="btn" id="create-close" type="button">Cerrar</button></div>
+</dialog>
+<input type="file" id="mcp-file" accept=".json,.txt,.md,application/json,text/plain" hidden>
+
+<noscript>Este taller necesita JavaScript.</noscript>
+<script>/*@inline:agent-spec*/</script>
+<script>
+(function () {
+'use strict';
+var S = window.AgentSpec;
+var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+var STORE_KEY = 'agent-studio:draft:v2';
+
+function $(sel, root) { return (root || document).querySelector(sel); }
+function h(tag, attrs) {
+  var el = document.createElement(tag);
+  var a = attrs || {};
+  Object.keys(a).forEach(function (k) {
+    var v = a[k];
+    if (v === false || v === null || v === undefined) return;
+    if (k === 'class') el.className = v;
+    else if (k === 'dataset') Object.keys(v).forEach(function (d) { el.dataset[d] = v[d]; });
+    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  });
+  for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+  return el;
+}
+function append(el, c) {
+  if (c === null || c === undefined || c === false) return;
+  if (Array.isArray(c)) { c.forEach(function (x) { append(el, x); }); return; }
+  el.append(c.nodeType ? c : document.createTextNode(String(c)));
+}
+
+/* ═════════════ Estado ═════════════ */
+/** Estado "vacío y fiel": nada definido. Lo usan los imports y las plantillas para no inventar valores. */
+function emptyState() {
+  return {
+    name: '', description: '', color: '', model: '', modelCustom: '', effort: '', maxTurns: '', autoCompactWindow: '',
+    toolsMode: 'inherit', tools: [], toolsExtra: '', disallowed: '',
+    permissionMode: '', background: '', isolation: '', omitClaudeMd: '',
+    skills: [], memory: '', initialPrompt: '', mcp: [], hooks: [], cacheTtl: '', expExtra: {},
+    body: '', scope: 'project', seed: 0, unknown: {}, sigOn: false, sigFace: '', sigLines: 2, sigBold: false, sigEmoji: false, creature: 'cara', hat: 'auto', glasses: 'ninguno'
+  };
+}
+/** Agente nuevo para gente no técnica: arranca limitado (solo leer) y se habilita lo demás de a una. */
+function blank() {
+  var s = emptyState();
+  s.toolsMode = 'list'; s.tools = ['Read', 'Grep', 'Glob'];
+  s.model = 'sonnet'; s.maxTurns = '20';
+  s.sigOn = true;
+  return s;
+}
+var st = blank();
+var undoSnapshot = null;
+var TOOL_NAMES = {};
+S.TOOLS.forEach(function (t) { TOOL_NAMES[t.name] = true; });
+
+function splitArgs(text) {
+  var out = [], re = /"([^"]*)"|'([^']*)'|(\S+)/g, m;
+  while ((m = re.exec(text || ''))) out.push(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]));
+  return out;
+}
+function joinArgs(arr) {
+  return (Array.isArray(arr) ? arr : []).map(function (a) { a = String(a); return /\s/.test(a) ? '"' + a + '"' : a; }).join(' ');
+}
+
+function toFrontmatter(s) {
+  var fm = {};
+  if (s.name.trim()) fm.name = s.name.trim();
+  if (s.description.trim()) fm.description = s.description.trim().replace(/\s*\n\s*/g, ' ');
+  if (s.toolsMode === 'list') {
+    var picked = S.TOOLS.map(function (t) { return t.name; }).filter(function (n) { return s.tools.indexOf(n) !== -1; });
+    var extras = S.parseToolList(s.toolsExtra).filter(function (e) { return picked.indexOf(e) === -1; });
+    fm.tools = picked.concat(extras);
+  }
+  var dis = S.parseToolList(s.disallowed);
+  if (dis.length) fm.disallowedTools = dis;
+  var model = s.model === 'custom' ? s.modelCustom.trim() : s.model;
+  if (model) fm.model = model;
+  if (s.permissionMode) fm.permissionMode = s.permissionMode;
+  if (s.maxTurns !== '') fm.maxTurns = Number(s.maxTurns);
+  if (s.autoCompactWindow !== '') fm.autoCompactWindow = Number(s.autoCompactWindow);
+  if (s.skills.length) fm.skills = s.skills.slice();
+  var mcp = s.mcp.map(function (m) {
+    var name = m.name.trim();
+    if (!name) return null;
+    if (m.kind === 'ref') return name;
+    var cfg = { type: m.type };
+    if (m.type === 'stdio') { if (m.command.trim()) cfg.command = m.command.trim(); var a = splitArgs(m.args); if (a.length) cfg.args = a; }
+    else if (m.url.trim()) cfg.url = m.url.trim();
+    Object.keys(m.extra || {}).forEach(function (k) { cfg[k] = m.extra[k]; });
+    var o = {}; o[name] = cfg; return o;
+  }).filter(Boolean);
+  if (mcp.length) fm.mcpServers = mcp;
+  var hooks = {};
+  s.hooks.forEach(function (hk) {
+    if (!hk.command.trim()) return;
+    var list = hooks[hk.event] = hooks[hk.event] || [];
+    var matcher = hk.matcher.trim();
+    var entry = list.filter(function (x) { return (x.matcher || '') === matcher; })[0];
+    if (!entry) { entry = matcher ? { matcher: matcher, hooks: [] } : { hooks: [] }; list.push(entry); }
+    var item = { type: 'command', command: hk.command.trim() };
+    Object.keys(hk.extra || {}).forEach(function (k) { item[k] = hk.extra[k]; });
+    entry.hooks.push(item);
+  });
+  if (Object.keys(hooks).length) fm.hooks = hooks;
+  if (s.memory) fm.memory = s.memory;
+  if (s.background) fm.background = s.background === 'true';
+  if (s.omitClaudeMd) fm.omitClaudeMd = s.omitClaudeMd === 'true';
+  if (s.effort) fm.effort = s.effort;
+  if (s.isolation) fm.isolation = s.isolation;
+  if (s.color) fm.color = s.color;
+  if (s.initialPrompt.trim()) fm.initialPrompt = s.initialPrompt.trim();
+  var exp = Object.assign({}, s.expExtra || {});
+  if (s.cacheTtl) exp.cacheTtl = s.cacheTtl;
+  if (Object.keys(exp).length) fm.experimental = exp;
+  Object.keys(s.unknown || {}).forEach(function (k) { fm[k] = s.unknown[k]; });
+  return fm;
+}
+
+function fromFrontmatter(fm, body) {
+  var s = emptyState();
+  var str = function (v) { return v === null || v === undefined ? '' : String(v); };
+  s.name = str(fm.name); s.description = str(fm.description).trim();
+  if (fm.tools !== undefined && fm.tools !== null) {
+    s.toolsMode = 'list';
+    var list = S.parseToolList(fm.tools);
+    s.tools = list.filter(function (n) { return TOOL_NAMES[n]; });
+    s.toolsExtra = list.filter(function (n) { return !TOOL_NAMES[n]; }).join(', ');
+  }
+  s.disallowed = S.parseToolList(fm.disallowedTools).join(', ');
+  if (fm.model) {
+    if (S.MODEL_ALIASES.indexOf(fm.model) !== -1 || fm.model === 'inherit') s.model = fm.model;
+    else { s.model = 'custom'; s.modelCustom = str(fm.model); }
+  }
+  s.permissionMode = fm.permissionMode === 'manual' ? 'default' : str(fm.permissionMode);
+  s.maxTurns = fm.maxTurns === undefined || fm.maxTurns === null ? '' : String(fm.maxTurns);
+  s.autoCompactWindow = fm.autoCompactWindow === undefined || fm.autoCompactWindow === null ? '' : String(fm.autoCompactWindow);
+  s.skills = Array.isArray(fm.skills) ? fm.skills.map(String) : [];
+  var rawUnknown = {};
+  if (Array.isArray(fm.mcpServers)) {
+    fm.mcpServers.forEach(function (e) {
+      if (typeof e === 'string') s.mcp.push({ kind: 'ref', name: e, type: 'stdio', command: '', args: '', url: '', extra: {} });
+      else if (e && typeof e === 'object' && Object.keys(e).length === 1) {
+        var name = Object.keys(e)[0], cfg = e[name] || {};
+        var extra = {};
+        Object.keys(cfg).forEach(function (k) { if (['type', 'command', 'args', 'url'].indexOf(k) === -1) extra[k] = cfg[k]; });
+        s.mcp.push({ kind: 'inline', name: name, type: cfg.type || (cfg.url ? 'http' : 'stdio'), command: str(cfg.command), args: joinArgs(cfg.args), url: str(cfg.url), extra: extra });
+      } else rawUnknown.mcpServers = fm.mcpServers;
+    });
+  } else if (fm.mcpServers !== undefined) rawUnknown.mcpServers = fm.mcpServers;
+  if (fm.hooks && typeof fm.hooks === 'object' && !Array.isArray(fm.hooks)) {
+    var okShape = true;
+    Object.keys(fm.hooks).forEach(function (ev) {
+      if (!Array.isArray(fm.hooks[ev])) { okShape = false; return; }
+      fm.hooks[ev].forEach(function (m) {
+        if (!m || !Array.isArray(m.hooks)) { okShape = false; return; }
+        m.hooks.forEach(function (hk) {
+          var extra = {};
+          Object.keys(hk || {}).forEach(function (k) { if (k !== 'type' && k !== 'command') extra[k] = hk[k]; });
+          s.hooks.push({ event: ev, matcher: str(m.matcher), command: str(hk && hk.command), extra: extra });
+        });
+      });
+    });
+    if (!okShape) { s.hooks = []; rawUnknown.hooks = fm.hooks; }
+  } else if (fm.hooks !== undefined && fm.hooks !== null) rawUnknown.hooks = fm.hooks;
+  s.memory = str(fm.memory);
+  var tri = function (v) { return v === true ? 'true' : (v === false ? 'false' : ''); };
+  s.background = tri(fm.background); s.omitClaudeMd = tri(fm.omitClaudeMd);
+  s.effort = str(fm.effort); s.isolation = str(fm.isolation); s.color = str(fm.color);
+  s.initialPrompt = str(fm.initialPrompt);
+  if (fm.experimental && typeof fm.experimental === 'object' && !Array.isArray(fm.experimental)) {
+    Object.keys(fm.experimental).forEach(function (k) { if (k === 'cacheTtl') s.cacheTtl = str(fm.experimental[k]); else s.expExtra[k] = fm.experimental[k]; });
+  } else if (fm.experimental !== undefined && fm.experimental !== null) rawUnknown.experimental = fm.experimental;
+  Object.keys(fm).forEach(function (k) { if (S.FIELD_ORDER.indexOf(k) === -1) rawUnknown[k] = fm[k]; });
+  s.unknown = rawUnknown;
+  var ex = S.extractSignature(body || '');
+  s.body = ex.body;
+  if (ex.face !== null) {
+    s.sigOn = true; s.sigLines = ex.face.indexOf('\n') === -1 ? 1 : 2; s.sigBold = ex.bold; s.sigEmoji = ex.emoji;
+    if (ex.look) { s.creature = ex.look.creature; s.hat = ex.look.hat; s.glasses = ex.look.glasses; }
+    var hit = S.matchAsciiFace(fm, ex.face, 30, ex.look);
+    if (hit) { s.sigFace = ''; s.sigLines = hit.lines; s.seed = hit.variant; } else s.sigFace = ex.face;
+  }
+  return s;
+}
+
+/* ═════════════ Carita pixel-art ═════════════ */
+var GW = 41, GH = 50, PX = 8;
+var COLOR_HEX = { red: '#E5484D', blue: '#3E7BFA', green: '#30A46C', yellow: '#F5C518', purple: '#8E4EC6', orange: '#F76B15', pink: '#E93D82', cyan: '#12A5C7', none: '#9A9486' };
+var FIXED = { k: '#1F1D1A', w: '#ffffff', y: '#f5c518', Y: '#a9780a', r: '#e5484d', g: '#4cc38a', G: '#1f7a50', B: '#3e7bfa', p: '#8e4ec6', P: '#5b2d8f',
+  s: '#B9B4A6', c: '#12a5c7', m: '#e93d82', M: '#a3205a', a: '#f08a3c', n: '#8A8275', N: '#4A453E' };
+
+function hexToRgb(hex) { var n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function mix(a, b, t) {
+  var x = hexToRgb(a), y = hexToRgb(b);
+  var c = x.map(function (v, i) { return Math.round(v + (y[i] - v) * t); });
+  return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join('');
+}
+function hashStr(str) { var x = 2166136261; for (var i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; }
+function rng(seed) { var a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+var SPR = {
+  crown: ['y.y.y.y.y', 'yyyyyyyyy', 'yyryyyryy', 'YYYYYYYYY'],
+  wizard: ['......y......', '.....ppp.....', '....ppppp....', '....ppypp....', '...ppppppp...', '..ppppppppp..', '.ppppppppppp.', 'PPPPPPPPPPPPP'],
+  sprout: ['g...G', 'gg.GG', '.gGG.', '..G..', '..G..'],
+  tuft: ['.o.o.', '.ooo.'],
+  eye: {
+    low: ['...', 'ooo', 'kkk'], medium: ['...', 'kkk', 'kkk'], high: ['www', 'wkw', 'www'],
+    xhigh: ['www', 'wkw', 'www'], max: ['yyy', 'ywy', 'yyy'], blink: ['...', '...', 'kkk']
+  },
+  mouth: {
+    unset: ['.......', '..kkk..', '.......'], 'default': ['.......', '..kkk..', '.......'],
+    acceptEdits: ['.......', 'k.....k', '.kkkkk.'], auto: ['kkkkkkk', 'kwwwwwk', '.kkkkk.'],
+    dontAsk: ['.......', 'kkkkkkk', '.k.k.k.'], bypassPermissions: ['kkkkkkk', 'kwkkkwk', '.kkkkk.'], plan: ['..kkk..', '..k.k..', '..kkk..']
+  },
+  bubble: ['.wwwww.', 'wwwkwww', 'wwwkwww', 'wwwwwww', '.wwkww.', '..w....'],
+  drop: ['.c.', 'ccc', 'ccc', '.c.'], spark: ['.y.', 'yyy', '.y.'],
+  icons: {
+    read: ['.ccc.', 'c.w.c', 'c...c', '.ccca', '....a'], write: ['....m', '...yY', '..yY.', '.kY..', 'k....'],
+    shell: ['sssss', 'sgkks', 'skgks', 'sgkgs', 'sssss'], web: ['.BBB.', 'BggBB', 'BgBBB', 'BBBgB', '.BBB.'],
+    delegate: ['..s..', 'sssss', 'swsws', 'sssss', '.s.s.'], mcp: ['.y.y.', '.y.y.', 'sssss', '.sss.', '..s..'],
+    skills: ['PPPPP', 'PwwwP', 'PwkwP', 'PwwwP', 'PPPrP'], hooks: ['sssss', 'sBBBs', 'sBBBs', '.sBs.', '..s..'],
+    memory: ['.mmm.', 'mmMmm', 'MmmmM', 'mmMmm', '.mmm.'], blocked: ['.rrr.', 'r..rr', 'r.r.r', 'rr..r', '.rrr.'],
+    worktree: ['g...g', 'gg.gg', '.ggg.', '..g..', '..g..'], clean: ['ssss.', 'sr.rs', 's.r.s', 'sr.rs', 'sssss']
+  }
+};
+var HEAD = { haiku: [17, 16], sonnet: [19, 18], opus: [21, 20], fable: [21, 20], inherit: [19, 18], unset: [19, 18] };
+var HEAD_BOTTOM = 27;
+
+var SLOT_INFO = {
+  read: { label: 'Leer', field: 'tools', tip: 'mirar y buscar archivos' },
+  write: { label: 'Escribir', field: 'tools', tip: 'crear o cambiar archivos' },
+  shell: { label: 'Comandos', field: 'tools', tip: 'ejecutar programas' },
+  web: { label: 'Internet', field: 'tools', tip: 'buscar y abrir páginas' },
+  delegate: { label: 'Delegar', field: 'tools', tip: 'pasar trabajo a otros agentes' },
+  mcp: { label: 'Conectores', field: 'mcpServers', tip: 'apps externas (MCP)' },
+  skills: { label: 'Manuales', field: 'skills', tip: 'skills precargadas' },
+  hooks: { label: 'Controles', field: 'hooks', tip: 'hooks automáticos' },
+  memory: { label: 'Memoria', field: 'memory', tip: 'recuerda entre conversaciones' },
+  blocked: { label: 'Bloqueadas', field: 'disallowedTools', tip: 'cosas prohibidas a propósito' },
+  worktree: { label: 'Copia aislada', field: 'isolation', tip: 'trabaja en una copia temporal' },
+  clean: { label: 'Sin reglas del proyecto', field: 'omitClaudeMd', tip: 'ignora el CLAUDE.md' }
+};
+
+var cv = $('#face'), ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+var P = null; // paleta de la skin actual
+var INV_BG = '#262420', INV_EDGE = '#4A463F', INV_EMPTY = '#312E29', DIM = '#4B473F', SILVER = '#B9B4A6';
+
+function px(x, y, color) { ctx.fillStyle = color; ctx.fillRect(x * PX, y * PX, PX, PX); }
+function pal(ch) {
+  if (ch === 'b') return P.b; if (ch === 'l') return P.l; if (ch === 'd') return P.d; if (ch === 'o') return P.o;
+  return FIXED[ch] || '#ff00ff';
+}
+function blit(spr, x, y, flip, dim) {
+  spr.forEach(function (row, j) {
+    for (var i = 0; i < row.length; i++) {
+      var ch = row[flip ? row.length - 1 - i : i];
+      if (ch === '.') continue;
+      px(x + i, y + j, dim ? DIM : pal(ch));
+    }
+  });
+}
+function shape(x0, y0, x1, y1, insetFn, fill, edge, shadeDark, light) {
+  var inside = function (x, y) {
+    if (y < y0 || y > y1) return false;
+    var ins = insetFn(Math.min(y - y0, y1 - y));
+    return x >= x0 + ins && x <= x1 - ins;
+  };
+  for (var y = y0; y <= y1; y++) {
+    for (var x = x0; x <= x1; x++) {
+      if (!inside(x, y)) continue;
+      var isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
+      var color = fill;
+      if (isEdge) color = edge;
+      else if (shadeDark && (!inside(x + 2, y) || !inside(x, y + 2) || !inside(x + 1, y + 1)) ) color = shadeDark;
+      if (!isEdge && light && ((y === y0 + 2 && x >= x0 + 3 && x <= x0 + 6) || (y === y0 + 3 && x === x0 + 2))) color = light;
+      px(x, y, color);
+    }
+  }
+}
+function headInset(d) { return d === 0 ? 2 : (d <= 2 ? 1 : 0); }
+
+/* Bichitos simples: 10×9 píxeles (+3 filas de sombrero), dibujados a escala 3. Solo decorativos. */
+var MINI = {
+  cara: { eye: 3, mouth: 5, spr: [
+    '..oooooo..',
+    '.obbbbbbo.',
+    'obbbbbbbbo',
+    'obwkbbwkbo',
+    'obbbbbbbbo',
+    'obbbkkbbbo',
+    '.obbbbbbo.',
+    '..oddddo..',
+    '.oddddddo.'] },
+  calamar: { eye: 4, mouth: 6, spr: [
+    '....oo....',
+    '...obbo...',
+    '..obbbbo..',
+    '.obbbbbbo.',
+    'obwkbbwkbo',
+    'obbbbbbbbo',
+    '.obbkkbbo.',
+    '.od.dd.do.',
+    'od.d..d.do'] },
+  cangrejo: { eye: 5, mouth: 6, spr: [
+    'b.b....b.b',
+    'bbb....bbb',
+    '.o......o.',
+    '.oooooooo.',
+    'obbbbbbbbo',
+    'obwkbbwkbo',
+    'obbbkkbbbo',
+    '.obbbbbbo.',
+    'o.o.oo.o.o'] },
+  pulpo: { eye: 3, mouth: 5, spr: [
+    '..oooooo..',
+    '.obbbbbbo.',
+    'obbbbbbbbo',
+    'obwkbbwkbo',
+    'obbbbbbbbo',
+    '.obbkkbbo.',
+    '.obbbbbbo.',
+    'od.dbbd.do',
+    'd.d.dd.d.d'] }
+};
+var MINI_HAT = {
+  haiku: ['....gG....', '.....G....', '..........'],
+  sonnet: ['....ww....', '..dddddd..', '.dddddddd.'],
+  opus: ['..y.yy.y..', '..yyyyyy..', '..YYYYYY..'],
+  fable: ['....pp....', '...pppp...', '..PPPPPP..'],
+  unset: ['..........', '....o.o...', '....ooo...'],
+  gorra: ['..........', '..BBBBB...', '..BBBBBBBB'],
+  galera: ['...nnnn...', '...nNNn...', '..rrrrrr..'],
+  chef: ['..w.ww.w..', '..wwwwww..', '..ssssss..']
+};
+var MS = 3, MX = 5, MY = 9; // escala y origen del bichito en la grilla
+function miniPx(cx, cy, color) { for (var j = 0; j < MS; j++) for (var i = 0; i < MS; i++) px(MX + cx * MS + i, MY + cy * MS + j, color); }
+function miniColor(ch) {
+  if (ch === 'b') return P.b; if (ch === 'o') return P.o; if (ch === 'd') return P.d; if (ch === 'l') return P.l;
+  return FIXED[ch] || P.b;
+}
+function paintFace(fmodel, opt) {
+  var hex = COLOR_HEX[fmodel.color || 'none'];
+  P = { b: hex, l: mix(hex, '#ffffff', 0.38), d: mix(hex, '#000000', 0.28), o: mix(hex, '#000000', 0.58) };
+  var look = S.normLook(opt.look);
+  var rand = rng(opt.seed);
+  rand(); var blush = rand() < 0.5;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.globalAlpha = fmodel.ghost ? 0.7 : 1;
+  var def = MINI[look.creature] || MINI.cara;
+  // cuerpo
+  def.spr.forEach(function (row, y) { for (var x = 0; x < row.length; x++) { var ch = row[x]; if (ch === '.') continue; miniPx(x, y, miniColor(ch)); } });
+  var ey = def.eye;
+  if (opt.blink && look.glasses !== 'sol') { [2, 3, 6, 7].forEach(function (x) { miniPx(x, ey, P.o); }); }
+  if (blush && look.glasses !== 'sol') { var bl = mix(FIXED.m, P.b, 0.45); miniPx(1, ey + 1, bl); miniPx(8, ey + 1, bl); }
+  // lentes
+  var K = FIXED.k;
+  if (look.glasses === 'sol') { [2, 3, 4, 5, 6, 7].forEach(function (x) { miniPx(x, ey, K); }); miniPx(2, ey, '#5a5650'); }
+  else if (look.glasses === 'redondos') { [1, 4, 5, 8].forEach(function (x) { miniPx(x, ey, K); }); }
+  else if (look.glasses === 'nerd') { [1, 4, 5, 8].forEach(function (x) { miniPx(x, ey, K); }); [1, 2, 3, 4, 5, 6, 7, 8].forEach(function (x) { miniPx(x, ey - 1, K); }); }
+  // sombrero (3 filas arriba)
+  var hatKey = look.hat === 'auto' ? (MINI_HAT[fmodel.model] ? fmodel.model : 'unset') : (look.hat === 'corona' ? 'opus' : (look.hat === 'mago' ? 'fable' : look.hat));
+  var hat = look.hat === 'ninguno' ? null : MINI_HAT[hatKey];
+  if (hat) {
+    // el sombrero apoya justo sobre la cabeza (la primera fila con cuerpo)
+    var firstBody = 0; while (firstBody < def.spr.length && def.spr[firstBody].indexOf('b') === -1) firstBody++;
+    if (look.creature === 'cangrejo') firstBody = 3;
+    hat.forEach(function (row, y) { for (var x = 0; x < row.length; x++) { var ch = row[x]; if (ch === '.') continue; miniPx(x, y - 3 + firstBody, miniColor(ch)); } });
+  }
+  // globo de initialPrompt, gota (errores) o destello (listo)
+  if (fmodel.bubble) blit(SPR.bubble, 33, 3);
+  if (opt.errs > 0) blit(SPR.drop, 34, 14);
+  else if (opt.ok) blit(SPR.spark, 1, 8);
+
+  // inventario
+  shape(1, 36, 39, 49, function (d) { return d === 0 ? 1 : 0; }, INV_BG, INV_EDGE);
+  S.SLOT_ORDER.forEach(function (key, idx) {
+    var sx = 3 + 6 * (idx % 6), sy = 37 + 6 * Math.floor(idx / 6);
+    var state = fmodel.slots[key];
+    var bg = state === 'on' ? mix(hex, INV_BG, 0.55) : (state === 'inherit' ? mix(hex, INV_BG, 0.8) : INV_EMPTY);
+    for (var j = 0; j < 5; j++) for (var i2 = 0; i2 < 5; i2++) {
+      px(sx + i2, sy + j, state === 'inherit' && ((i2 + j) % 2 === 0) ? mix(bg, '#000000', 0.25) : bg);
+    }
+    blit(SPR.icons[key], sx, sy, false, state === 'off');
+    if (state === 'inherit') { for (var q = 0; q < 5; q += 2) px(sx + q, sy + 4, '#f0c060'); }
+  });
+
+  ctx.globalAlpha = 1;
+  if (fmodel.ghost) { // fantasma: líneas de escaneo
+    ctx.fillStyle = 'rgba(20, 18, 14, .3)';
+    for (var ly = 0; ly < GH; ly += 2) ctx.fillRect(0, ly * PX + PX - 2, cv.width, 2);
+  }
+  return { x0: MX, x1: MX + 29, y0: MY, eyes: [[MX + 2 * MS + 2, MY + ey * MS + 1], [MX + 7 * MS - 1, MY + ey * MS + 1]], mouth: [MX + 3 * MS + 1, MY + def.mouth * MS] };
+}
+
+/* hotspots clickeables sobre la carita */
+var hotEls = {};
+function hotRect(id, rect) {
+  var el = hotEls[id];
+  el.style.left = (rect[0] / GW * 100) + '%'; el.style.top = (rect[1] / GH * 100) + '%';
+  el.style.width = (rect[2] / GW * 100) + '%'; el.style.height = (rect[3] / GH * 100) + '%';
+}
+function buildHotspots() {
+  var screen = $('#screen');
+  var defs = [
+    ['color', 'color', 'Color'], ['model', 'model', 'Sombrero = modelo (o el que elijas en Aspecto)'], ['effort', 'effort', 'Ojos = esfuerzo'],
+    ['mouth', 'permissionMode', 'Boca = modo de permisos'], ['bubble', 'initialPrompt', 'Globo = primer mensaje']
+  ];
+  defs.forEach(function (d) { addHot(screen, d[0], d[1], d[2]); });
+  S.SLOT_ORDER.forEach(function (key, idx) {
+    addHot(screen, 'slot-' + key, SLOT_INFO[key].field, SLOT_INFO[key].label + ' · ' + SLOT_INFO[key].tip);
+    hotRect('slot-' + key, [3 + 6 * (idx % 6), 37 + 6 * Math.floor(idx / 6), 5, 5]);
+  });
+}
+function addHot(screen, id, field, label) {
+  var b = h('button', { class: 'hot', type: 'button', 'aria-label': label + ' (ir a la opción)', dataset: { field: field, label: label } });
+  b.addEventListener('click', function () { focusField(field); });
+  b.addEventListener('mouseenter', function () { setCaption(label); });
+  b.addEventListener('focus', function () { setCaption(label); });
+  b.addEventListener('mouseleave', function () { setCaption(null); });
+  screen.append(b); hotEls[id] = b;
+}
+function setCaption(text) {
+  $('#caption').textContent = text || 'Tocá una parte de la carita o un casillero del inventario para ir directo a esa opción.';
+}
+
+/* ═════════════ Formulario ═════════════ */
+var ui = {};          // enlaces entre controles; se rearma en cada buildForm()
+var inventory = [];   // conectores MCP del usuario: SOLO nombre, tipo, origen y estado (nunca claves ni URLs)
+var uid = 0;
+
+function plain(key) { return S.PLAIN[key] || { label: key, what: '' }; }
+function metaOf(key) { var m = null; S.FIELDS.forEach(function (f) { if (f.key === key) m = f; }); return m; }
+function riskChip(level, withPrefix) {
+  if (!level || !S.RISK_LABEL[level]) return null;
+  return h('span', { class: 'risk ' + level, title: 'Nivel de riesgo: ' + S.RISK_LABEL[level].toLowerCase() }, (withPrefix === false ? '' : 'Riesgo ') + S.RISK_LABEL[level].toLowerCase());
+}
+function techDetail(key) {
+  var meta = metaOf(key), badges = [];
+  badges.push(h('code', { class: 'key' }, key === 'body' ? 'cuerpo del .md' : key));
+  if (meta && meta.required) badges.push(h('span', { class: 'badge req' }, 'obligatorio'));
+  if (meta && meta.since) badges.push(h('span', { class: 'badge', title: 'Versión mínima de Claude Code' }, 'v' + meta.since + '+'));
+  if (meta && meta.ignoredIn) badges.push(h('span', { class: 'badge', title: 'Se ignora en estos contextos' }, 'ignorado en ' + meta.ignoredIn.join(', ')));
+  return h('details', { class: 'tech' }, h('summary', null, 'Detalle técnico'), h('div', { class: 'badges' }, badges),
+    meta ? h('p', { class: 'help' }, meta.summary, h('span', { class: 'omit' }, meta.whenOmitted)) : null);
+}
+/** Un campo del formulario: nombre en criollo, qué hace, el control y (plegado) el detalle técnico. */
+function fieldBlock(key, control, forId, opt) {
+  opt = opt || {};
+  var pl = plain(key), meta = metaOf(key);
+  var text = opt.label || pl.label;
+  var label = forId ? h('label', { class: 'field-label', for: forId, id: 'lbl-' + key }, text) : h('span', { class: 'field-label', id: 'lbl-' + key }, text);
+  var what = opt.what || pl.what;
+  return h('div', { class: 'field', dataset: { field: key } },
+    h('div', { class: 'field-head' }, label, opt.noRisk ? null : riskChip(pl.risk), meta && meta.required ? h('span', { class: 'badge req' }, 'obligatorio') : null),
+    what ? h('p', { class: 'what' }, what) : null,
+    control,
+    opt.noTech ? null : techDetail(key));
+}
+/** Función opcional: un interruptor la activa (escribe el campo) o la apaga (lo omite del archivo). */
+function featureField(key, o) {
+  var pl = plain(key);
+  var id = 'f-sw-' + key;
+  var on = o.isOn();
+  var input = h('input', { type: 'checkbox', role: 'switch', id: id, checked: on });
+  var box = o.body ? h('div', { class: 'stack' }, o.body) : null;
+  if (box) box.hidden = !on;
+  input.addEventListener('change', function () {
+    if (input.checked) o.turnOn(); else o.turnOff();
+    if (box) box.hidden = !input.checked;
+    update();
+  });
+  return h('div', { class: 'field', dataset: { field: key } },
+    h('div', { class: 'feature' },
+      h('label', { class: 'switch-row', for: id }, input, h('span', { class: 'field-label', id: 'lbl-' + key }, pl.label), riskChip(pl.risk)),
+      pl.what ? h('p', { class: 'what' }, pl.what) : null,
+      box,
+      techDetail(key)));
+}
+
+function bindText(el, prop, onChange) {
+  el.value = st[prop];
+  el.addEventListener('input', function () { st[prop] = el.value; if (onChange) onChange(); update(); });
+  return el;
+}
+function seg(key, prop, options) {
+  var group = h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'lbl-' + key });
+  options.forEach(function (o) {
+    var id = 'f-' + key + '-' + (o[0] || 'none');
+    var input = h('input', { type: 'radio', name: 'f-' + key, id: id, value: o[0], checked: st[prop] === o[0] });
+    input.addEventListener('change', function () { st[prop] = o[0]; update(); });
+    group.append(h('label', { class: 'seg-opt', for: id, title: o[2] || null }, input, h('span', null, o[1])));
+  });
+  return group;
+}
+/** Tarjetas de opción (radio): título claro + qué significa. */
+function optCards(key, prop, options, onChange) {
+  var box = h('div', { class: 'opt-cards', role: 'radiogroup', 'aria-labelledby': 'lbl-' + key });
+  options.forEach(function (o) {
+    var input = h('input', { type: 'radio', name: 'f-' + key, value: o.value, id: 'f-' + key + '-' + (o.value || 'none'), checked: st[prop] === o.value });
+    input.addEventListener('change', function () { st[prop] = o.value; if (onChange) onChange(o.value); update(); });
+    box.append(h('label', { class: 'opt', for: input.id }, input,
+      h('span', { class: 'c' }, h('b', null, o.title, o.risk ? ' ' : null, o.risk ? riskChip(o.risk) : null), o.desc ? h('small', null, o.desc) : null, o.code ? h('code', null, o.code) : null)));
+  });
+  return box;
+}
+
+/* ── Herramientas: utilidades compartidas ── */
+function extraList() { return S.parseToolList(st.toolsExtra); }
+function addExtra(pattern) {
+  var list = extraList();
+  if (list.indexOf(pattern) === -1 && st.tools.indexOf(pattern) === -1) { list.push(pattern); st.toolsExtra = list.join(', '); }
+}
+function removeExtra(pattern) { st.toolsExtra = extraList().filter(function (x) { return x !== pattern; }).join(', '); }
+function ensureMcpAllowed() { st.mcp.forEach(function (m) { if (m.name.trim()) addExtra(S.mcpToolPattern(m.name.trim())); }); }
+function setBlocked(names, on) {
+  var all = S.parseToolList(st.disallowed);
+  names.forEach(function (n) {
+    var i = all.indexOf(n);
+    if (on && i === -1) all.push(n);
+    if (!on && i !== -1) all.splice(i, 1);
+    if (on) { var j = st.tools.indexOf(n); if (j !== -1) st.tools.splice(j, 1); } // no puede estar permitida y bloqueada a la vez
+  });
+  st.disallowed = all.join(', ');
+  if (ui.syncBlocked) ui.syncBlocked();
+  if (ui.syncAllowed) ui.syncAllowed();
+  update();
+}
+
+/* ── Asistente de Claude para los campos de texto libre ── */
+var AI_ASK = {
+  description: 'Escribí la DESCRIPCIÓN del agente: una o dos oraciones, en una sola línea y de menos de 300 caracteres, que digan qué hace y en qué situaciones conviene llamarlo. Claude la lee para decidir cuándo delegarle trabajo, así que tiene que ser concreta. Si la persona quiere que se use sola, terminá con "Use proactively when…" (en inglés).',
+  body: 'Escribí las INSTRUCCIONES del agente (su prompt de sistema), en markdown, de 150 a 400 palabras: una línea de rol; "Cuando te invoquen:" con pasos numerados y verificables; criterios de calidad; un "Formato de respuesta" concreto; y límites claros de lo que NUNCA hace. Hablale en segunda persona ("Sos…", "Tu trabajo es…"). Tiene que ser coherente con lo que el agente puede y no puede hacer: no le pidas revisar archivos si no puede leerlos ni prometas cambios si no puede escribir. No incluyas frontmatter ni el nombre del archivo.',
+  initialPrompt: 'Escribí el PRIMER MENSAJE automático del agente: una instrucción breve (una o dos oraciones) que recibe al arrancar cuando funciona como asistente principal de la sesión.'
+};
+function buildPrompt(kind, idea, current) {
+  var fm = toFrontmatter(st), sum = S.summarizeAccess(fm), ctx = [];
+  ctx.push('Nombre: ' + (fm.name || '(todavía sin nombre)'));
+  if (fm.description && kind !== 'description') ctx.push('Descripción: ' + fm.description);
+  ctx.push('Puede: ' + (sum.can.length ? sum.can.map(function (c) { return c.text; }).join('; ') : 'solo conversar y razonar'));
+  ctx.push('No puede: ' + (sum.cannot.length ? sum.cannot.map(function (c) { return c.text; }).join('; ') : 'no tiene prohibiciones explícitas'));
+  var mcp = S.mcpNames(fm); if (mcp.length) ctx.push('Conectores: ' + mcp.join(', '));
+  var parts = ['Estás ayudando a una persona sin conocimientos técnicos a configurar un subagente de Claude Code para su empresa.', AI_ASK[kind],
+    'Formato: respondé SOLO con el texto pedido, sin comillas, sin título, sin explicaciones antes ni después y sin bloques de código. Escribilo en el idioma de la persona (español si no queda claro).',
+    '', 'Datos del agente:', ctx.join('\n')];
+  if (idea) parts.push('', 'Lo que pide la persona:', idea);
+  if (current) parts.push('', 'Texto actual (mejoralo conservando la intención: corregí, ordená y completá lo que falte):', '"""', current, '"""');
+  return parts.join('\n');
+}
+function cleanAssist(kind, text) {
+  var t = String(text || '').replace(/\r\n/g, '\n').trim();
+  var fence = /^```[A-Za-z]*\n([\s\S]*?)\n```$/.exec(t); if (fence) t = fence[1].trim();
+  if (kind === 'body') t = t.replace(/^---\n[\s\S]*?\n---[ \t]*\n?/, '').trim();
+  else t = t.replace(/\s*\n\s*/g, ' ').replace(/^["“«]+/, '').replace(/["”»]+$/, '').trim();
+  return t.slice(0, 12000);
+}
+function sparkIcon() {
+  var ns = 'http://www.w3.org/2000/svg';
+  var svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('fill', 'currentColor');
+  var path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2zm7 13l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9L19 15z');
+  svg.appendChild(path);
+  return svg;
+}
+/** Panel "Que Claude lo escriba": usa `sample` si la página está dentro de un artefacto; si no, copiar/pegar con el chat. */
+function assistPanel(kind, cfg) {
+  var n = ++uid;
+  var idea = h('textarea', { id: 'as-idea-' + n, rows: '2', placeholder: cfg.ph, 'aria-label': 'Contale a Claude qué querés' });
+  var msg = h('p', { class: 'as-msg', role: 'status', 'aria-live': 'polite' });
+  var out = h('pre', { class: 'as-out', tabindex: '0' }); out.hidden = true;
+  var btnWrite = h('button', { class: 'btn small primary', type: 'button' }, 'Escribir con Claude');
+  var btnImprove = h('button', { class: 'btn small', type: 'button' }, 'Mejorar lo que ya escribí');
+  var btnStop = h('button', { class: 'btn small', type: 'button' }, 'Cancelar'); btnStop.hidden = true;
+  var btnUse = h('button', { class: 'btn small primary', type: 'button' }, 'Usar este texto');
+  var btnDrop = h('button', { class: 'btn small', type: 'button' }, 'Descartar');
+  var result = h('div', { class: 'as-actions' }, btnUse, btnDrop); result.hidden = true;
+  var pasted = h('textarea', { rows: '4', placeholder: 'Pegá acá la respuesta de Claude…', 'aria-label': 'Respuesta de Claude pegada' });
+  var btnCopyAsk = h('button', { class: 'btn small', type: 'button' }, 'Copiar pedido para Claude');
+  var btnUsePasted = h('button', { class: 'btn small primary', type: 'button' }, 'Usar lo pegado');
+  var fallback = h('div', { class: 'as-fallback' },
+    h('p', { class: 'help' }, 'Sin conexión con Claude desde esta página: copiá el pedido, pegalo en el chat de Claude y traé la respuesta acá.'),
+    h('div', { class: 'as-actions' }, btnCopyAsk), pasted, h('div', { class: 'as-actions' }, btnUsePasted));
+  fallback.hidden = true;
+  var ctrl = null, current = '', lastPrompt = '';
+
+  function busy(on) { btnWrite.disabled = on; btnImprove.disabled = on; btnStop.hidden = !on; }
+  function offer(text) { current = text; out.textContent = text; out.hidden = false; result.hidden = !text; }
+  function apply(text) {
+    var clean = cleanAssist(kind, text);
+    if (!clean) { msg.textContent = 'No hay texto para usar.'; return; }
+    cfg.set(clean); out.hidden = true; result.hidden = true; fallback.hidden = true; pasted.value = '';
+    msg.textContent = 'Listo: ya está en el campo. Podés editarlo a mano.';
+    update();
+  }
+  function run(mode) {
+    var existing = cfg.get().trim();
+    var request = idea.value.trim();
+    if (mode === 'improve' && !existing) { msg.textContent = 'Todavía no hay nada escrito para mejorar.'; return; }
+    if (mode === 'write' && !request) { msg.textContent = 'Contale a Claude, en una frase, qué querés lograr.'; idea.focus(); return; }
+    lastPrompt = buildPrompt(kind, request, mode === 'improve' ? existing : '');
+    var canAsk = !!(window.claude && typeof window.claude.use === 'function');
+    if (!canAsk) { fallback.hidden = false; msg.textContent = ''; return; }
+    busy(true); out.hidden = true; result.hidden = true; fallback.hidden = true;
+    msg.textContent = 'Claude está escribiendo…';
+    ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    window.claude.use('sample').then(function (sample) {
+      if (!sample) { fallback.hidden = false; msg.textContent = 'Claude no está disponible acá.'; return; }
+      var opts = { cache: false, modelTier: 'default', onText: function (e) { out.hidden = false; out.textContent = e.text; } };
+      if (ctrl) opts.signal = ctrl.signal;
+      return sample(lastPrompt, opts).then(function (res) {
+        var clean = cleanAssist(kind, res && res.text);
+        if (!clean) { msg.textContent = 'Claude no devolvió texto. Probá de nuevo.'; out.hidden = true; return; }
+        offer(clean);
+        msg.textContent = res && res.truncated ? 'La respuesta se cortó: revisala bien antes de usarla.' : 'Revisalo y, si te sirve, usalo.';
+      });
+    }).catch(function (err) {
+      var code = err && err.code;
+      out.hidden = true;
+      if (code === 'cancelled') msg.textContent = 'Cancelado.';
+      else if (code === 'not_granted') { msg.textContent = 'No diste permiso para que la página le consulte a Claude.'; fallback.hidden = false; }
+      else if (code === 'rate_limited') msg.textContent = 'Hiciste muchos pedidos seguidos: probá de nuevo en un rato.';
+      else { msg.textContent = 'No se pudo generar el texto. Probá de nuevo o usá el chat de Claude.'; fallback.hidden = false; }
+    }).then(function () { busy(false); ctrl = null; });
+  }
+  btnWrite.addEventListener('click', function () { run('write'); });
+  btnImprove.addEventListener('click', function () { run('improve'); });
+  btnStop.addEventListener('click', function () { if (ctrl) ctrl.abort(); });
+  btnUse.addEventListener('click', function () { apply(current); });
+  btnDrop.addEventListener('click', function () { out.hidden = true; result.hidden = true; msg.textContent = ''; });
+  btnCopyAsk.addEventListener('click', function () { copyText(lastPrompt || buildPrompt(kind, idea.value.trim(), cfg.get().trim()), 'Pedido copiado: pegalo en el chat de Claude'); });
+  btnUsePasted.addEventListener('click', function () { apply(pasted.value); });
+
+  return h('details', { class: 'assist' },
+    h('summary', null,
+      sparkIcon(),
+      'Que Claude lo escriba por mí'),
+    h('div', { class: 'as-body' },
+      h('label', { class: 'help', for: 'as-idea-' + n }, cfg.help),
+      idea,
+      h('div', { class: 'as-actions' }, btnWrite, btnImprove, btnStop),
+      msg, out, result, fallback));
+}
+
+/* ── Plantillas ── */
+function loadPreset(p) {
+  var next = fromFrontmatter(p.frontmatter, p.body); next.scope = st.scope; next.sigOn = true;
+  loadState(next, 'Plantilla cargada: ' + p.label);
+}
+function buildTemplates() {
+  function grid(list) {
+    var g = h('div', { class: 'tpl-grid' });
+    list.forEach(function (p) {
+      g.append(h('button', { class: 'tpl-card', type: 'button', onclick: function () { loadPreset(p); } },
+        h('span', { class: 'tpl-team' }, p.team || ''), h('b', null, p.label), h('small', null, p.blurb || ''), riskChip(S.summarizeAccess(p.frontmatter).level)));
+    });
+    return g;
+  }
+  var biz = S.PRESETS.filter(function (p) { return p.area === 'empresa'; });
+  var tech = S.PRESETS.filter(function (p) { return p.area !== 'empresa'; });
+  return h('div', { class: 'tpl' },
+    h('p', { class: 'sec-intro' }, 'Elegí una para arrancar con permisos y textos ya pensados, y después ajustala. Nada se guarda hasta que copies o descargues el archivo.'),
+    h('h4', { class: 'grp' }, 'Para equipos de la empresa'), grid(biz),
+    h('details', { class: 'more' }, h('summary', null, 'Plantillas técnicas (desarrollo y datos)'), grid(tech)));
+}
+
+/* ── Identidad ── */
+function ctlName() {
+  var input = h('input', { type: 'text', id: 'f-name', autocomplete: 'off', spellcheck: 'false', placeholder: 'Ej: Revisor de contratos' });
+  input.value = st.name;
+  var slug = h('p', { class: 'slug' });
+  function paint() { slug.textContent = ''; slug.append('Se guarda como ', h('code', null, st.name || '…'), ' (minúsculas y guiones, así lo pide Claude Code).'); }
+  input.addEventListener('input', function () { st.name = S.slugify(input.value); paint(); update(); });
+  paint();
+  return h('div', { class: 'stack' }, input, slug);
+}
+function ctlDescription() {
+  var ta = h('textarea', { id: 'f-description', rows: '3', placeholder: 'Ej: Revisa contratos de proveedores y marca cláusulas de riesgo. Usalo cuando llegue un contrato nuevo.' });
+  var count = h('div', { class: 'counter' }, st.description.length + ' caracteres');
+  bindText(ta, 'description', function () { count.textContent = ta.value.length + ' caracteres'; });
+  var assist = assistPanel('description', {
+    ph: 'Ej: un asistente que revise contratos de proveedores antes de pasarlos a legales',
+    help: 'Contale a Claude, en una frase, qué debería hacer este agente:',
+    get: function () { return st.description; },
+    set: function (t) { st.description = t; ta.value = t; count.textContent = t.length + ' caracteres'; }
+  });
+  return h('div', { class: 'stack' }, ta, count, assist);
+}
+function ctlColor() {
+  var NAMES = { red: 'rojo', blue: 'azul', green: 'verde', yellow: 'amarillo', purple: 'violeta', orange: 'naranja', pink: 'rosa', cyan: 'celeste' };
+  var box = h('div', { class: 'swatches', role: 'radiogroup', 'aria-labelledby': 'lbl-color' });
+  [''].concat(S.COLORS).forEach(function (c) {
+    var label = c ? (NAMES[c] || c) : 'sin color';
+    var input = h('input', { type: 'radio', name: 'f-color', value: c, id: 'f-color-' + (c || 'none'), 'aria-label': label, checked: st.color === c });
+    input.addEventListener('change', function () { st.color = c; update(); });
+    box.append(h('label', { class: 'sw' + (c ? '' : ' none'), style: c ? '--c:' + COLOR_HEX[c] : null, title: label }, input, h('span')));
+  });
+  return box;
+}
+/** La carita que va al chat: la del constructor (misma que la pixelada) o una elegida, en 1 o 2 líneas. */
+function chatFace(fm) {
+  fm = fm || toFrontmatter(st);
+  return st.sigFace ? S.faceLines(st.sigFace, st.sigLines) : S.asciiFace(fm, { lines: st.sigLines, variant: st.seed, look: stLook() });
+}
+function stLook() { return S.normLook({ creature: st.creature, hat: st.hat, glasses: st.glasses }); }
+function sigOpts(fm) { return { bold: st.sigBold, emoji: st.sigEmoji ? (S.COLOR_EMOJI[fm.color] || '') : '', look: st.sigFace ? null : stLook() }; }
+var LOOK_LABEL = {
+  creature: { cara: 'Carita', calamar: 'Calamarcito', cangrejo: 'Cangrejito', pulpo: 'Pulpito' },
+  hat: { auto: 'Según el modelo', ninguno: 'Ninguno', gorra: 'Gorra', galera: 'Galera', corona: 'Corona', mago: 'Mago', chef: 'Chef' },
+  glasses: { ninguno: 'Sin lentes', redondos: 'Redondos', sol: 'De sol', nerd: 'Nerd' }
+};
+function ctlLook() {
+  var groups = [['creature', S.CREATURES, 'Bichito'], ['hat', S.HATS, 'Sombrero'], ['glasses', S.GLASSES, 'Lentes']];
+  var btns = [];
+  var box = h('div', { class: 'stack look' });
+  groups.forEach(function (g) {
+    var row = h('div', { class: 'cr-seg', role: 'group', 'aria-label': g[2] });
+    g[1].forEach(function (v) {
+      var b = h('button', { class: 'btn small', type: 'button', 'aria-pressed': String(st[g[0]] === v), onclick: function () { st[g[0]] = v; syncBtns(); update(); } }, LOOK_LABEL[g[0]][v] || v);
+      btns.push({ key: g[0], val: v, el: b }); row.append(b);
+    });
+    box.append(h('div', { class: 'look-row' }, h('span', { class: 'look-name' }, g[2]), row));
+  });
+  function syncBtns() { btns.forEach(function (b) { b.el.setAttribute('aria-pressed', String(st[b.key] === b.val)); }); }
+  var surprise = h('button', { class: 'btn small', type: 'button', onclick: function () {
+    var pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
+    st.creature = pick(S.CREATURES); st.hat = pick(S.HATS); st.glasses = pick(S.GLASSES);
+    if (!st.color) st.color = pick(S.COLORS);
+    syncBtns(); update();
+  } }, '🎲 Sorprendeme');
+  ui.syncLook = syncBtns;
+  box.append(h('div', { class: 'quick' }, surprise),
+    h('p', { class: 'help' }, 'Solo estética: no cambia lo que hace. Con "Según el modelo" el sombrero muestra qué cerebro usa (brotecito = Haiku, boina = Sonnet, corona = Opus, mago = Fable). La firma del chat usa el mismo bichito, sombrero y lentes.'));
+  return box;
+}
+/** Cuerpo que se escribe en el archivo: instrucciones + (si está activa) la firma. */
+function fullBody() {
+  if (!st.sigOn) return S.withSignature(st.body, null);
+  var fm = toFrontmatter(st);
+  return S.withSignature(st.body, chatFace(fm), fm.name || 'agente', sigOpts(fm));
+}
+/** Muestra la firma como se ve en el chat: la negrita de markdown se aplica, no se ven los asteriscos. */
+function showSig(el, text) {
+  var m = text.match(/^\*\*([\s\S]*)\*\*$/);
+  el.textContent = m ? m[1] : text;
+  el.classList.toggle('is-bold', !!m);
+}
+var sigPreview = null;
+function paintSignature() {
+  var fm = toFrontmatter(st);
+  var face = chatFace(fm), two = face.indexOf('\n') !== -1;
+  var text = S.signatureText(face, fm.name || 'agente', sigOpts(fm));
+  var plate = document.getElementById('plate-ascii');
+  if (plate) { plate.hidden = !st.sigOn; showSig($('#plate-ascii-txt'), text); }
+  if (!sigPreview) return;
+  showSig(sigPreview.pre, text);
+  var em = S.COLOR_EMOJI[fm.color];
+  sigPreview.bold.setAttribute('aria-pressed', String(st.sigBold && !two)); sigPreview.bold.disabled = two;
+  sigPreview.emoji.setAttribute('aria-pressed', String(st.sigEmoji && !!em)); sigPreview.emoji.disabled = !em;
+  sigPreview.emojiIcon.textContent = em || '⚪';
+  var notes = [];
+  if (two) notes.push('La negrita solo funciona con 1 línea: las de 2 van en un bloque de código y ahí no se aplica.');
+  if (!em) notes.push('Para el emoji, elegí un color arriba: usa el mismo color del agente.');
+  sigPreview.styleNote.textContent = notes.join(' ');
+  sigPreview.styleNote.hidden = !notes.length;
+  sigPreview.box.hidden = !st.sigOn;
+  sigPreview.chips.forEach(function (c) {
+    c.el.setAttribute('aria-pressed', String((st.sigFace || '') === c.face));
+    c.mini.textContent = c.face ? S.faceLines(c.face, st.sigLines) : S.asciiFace(fm, { lines: st.sigLines, variant: st.seed, look: stLook() });
+  });
+  sigPreview.seg.forEach(function (b) { b.el.setAttribute('aria-pressed', String(st.sigLines === b.n)); });
+  var iss = st.sigFace ? S.faceIssues(st.sigFace) : [];
+  sigPreview.warn.textContent = iss.join(' ');
+  sigPreview.warn.hidden = !iss.length;
+}
+function ctlSignature() {
+  var sw = h('input', { type: 'checkbox', role: 'switch', id: 'f-sig', checked: st.sigOn });
+  var pre = h('pre', { class: 'sig-pre', 'aria-live': 'polite' });
+  var ta = h('textarea', { id: 'f-sig-face', rows: '2', class: 'sig-ta', spellcheck: 'false', placeholder: 'O dibujá la tuya: 1 o 2 líneas', 'aria-label': 'Carita propia' });
+  ta.value = st.sigFace;
+  var seg = [{ n: 1, label: '1 línea' }, { n: 2, label: '2 líneas' }];
+  var segRow = h('div', { class: 'cr-seg', role: 'group', 'aria-label': 'Alto de la firma' });
+  seg.forEach(function (o) { o.el = h('button', { class: 'btn small', type: 'button', onclick: function () { st.sigLines = o.n; update(); } }, o.label); segRow.append(o.el); });
+  var chips = [{ face: '', label: 'La del constructor' }].concat(S.FACE_PRESETS.map(function (p) { return { face: p.face, label: p.label }; }));
+  var boldBtn = h('button', { class: 'btn small', type: 'button', onclick: function () { st.sigBold = !st.sigBold; update(); } }, h('b', null, 'N'), ' Negrita');
+  var emojiIcon = h('span');
+  var emojiBtn = h('button', { class: 'btn small', type: 'button', onclick: function () { st.sigEmoji = !st.sigEmoji; update(); } }, emojiIcon, ' Emoji del color');
+  var styleNote = h('p', { class: 'help' });
+  var styleRow = h('div', { class: 'cr-seg', role: 'group', 'aria-label': 'Estilo de la firma' }, boldBtn, emojiBtn);
+  var groups = [], byGroup = {};
+  chips.forEach(function (c, i) {
+    c.mini = h('span', { class: 'sig-mini' });
+    c.el = h('button', { class: 'sig-chip' + (c.face ? '' : ' main'), type: 'button', title: c.label, 'aria-label': c.label, onclick: function () { st.sigFace = c.face; ta.value = c.face; update(); } },
+      c.mini, c.face ? null : h('span', { class: 'sig-tag' }, 'igual a la carita'));
+    if (!c.face) return;
+    var g = S.FACE_PRESETS[i - 1].group || 'Otras';
+    if (!byGroup[g]) { byGroup[g] = h('div', { class: 'sig-chips', role: 'group', 'aria-label': g }); groups.push(g); }
+    byGroup[g].append(c.el);
+  });
+  var more = h('details', { class: 'sig-more' }, h('summary', null, 'Más caritas (' + S.FACE_PRESETS.length + ')'),
+    groups.map(function (g) { return h('div', { class: 'sig-group' }, h('span', { class: 'sig-gname' }, g), byGroup[g]); }));
+  more.open = !!st.sigFace && S.FACE_PRESETS.some(function (p) { return p.face === st.sigFace; });
+  var row = h('div', { class: 'stack' }, h('div', { class: 'sig-chips' }, chips[0].el), more);
+  ta.addEventListener('input', function () { st.sigFace = ta.value.replace(/\r/g, ''); update(); });
+  var warn = h('p', { class: 'help', style: 'color:var(--warn)' });
+  var box = h('div', { class: 'sig-box' },
+    h('div', { class: 'sig-chat' }, h('span', { class: 'sig-who' }, 'Así empieza cada respuesta'), pre, h('span', { class: 'sig-ghost' }, 'Listo, revisé los cambios…')),
+    segRow, styleRow, styleNote, row, ta, warn,
+    h('p', { class: 'help' }, '"La del constructor" es el mismo bichito de la izquierda pasado a caracteres: con su sombrero y sus lentes (de "Aspecto"), ojos = esfuerzo y boca = permisos. Si cambiás el aspecto o la configuración, cambia igual en los dos lados. Con 1 línea queda sin sombrero.'),
+    h('p', { class: 'help' }, 'Ojo: cuando trabaja como subagente, su respuesta se la lee primero Claude, que puede resumirla sin la firma. Donde siempre se ve es al usarlo directo (claude --agent nombre).'));
+  sw.addEventListener('change', function () { st.sigOn = sw.checked; update(); });
+  sigPreview = { pre: pre, box: box, chips: chips, warn: warn, seg: seg, bold: boldBtn, emoji: emojiBtn, emojiIcon: emojiIcon, styleNote: styleNote };
+  return h('div', { class: 'stack' }, h('label', { class: 'switch-row', for: 'f-sig' }, sw, h('span', null, 'Mostrar la firma en el chat')), box);
+}
+function ctlScope() {
+  function opts(list) { return list.map(function (id) { return { value: id, title: S.SCOPE_PLAIN[id].label, desc: S.SCOPE_PLAIN[id].what, code: S.agentPath('nombre', id) }; }); }
+  var main = optCards('scope', 'scope', opts(['project', 'user', 'managed']));
+  var rest = h('details', { class: 'more' }, h('summary', null, 'Otros destinos'), optCards('scope', 'scope', opts(['plugin', 'cli'])));
+  rest.open = st.scope === 'plugin' || st.scope === 'cli';
+  return h('div', { class: 'stack' }, main, rest);
+}
+
+/* ── Instrucciones ── */
+function ctlBody() {
+  var ta = bindText(h('textarea', { id: 'f-body', rows: '14', placeholder: 'Cómo tiene que trabajar: su rol, qué hace cuando lo llaman, qué revisa y cómo responde…' }), 'body');
+  var skeleton = h('button', { class: 'btn small', type: 'button', onclick: function () {
+    if (st.body.indexOf(S.BODY_SKELETON.split('\n')[0]) !== -1) { toast('La estructura ya está en las instrucciones: completá los textos entre corchetes.'); return; }
+    st.body = st.body.trim() ? st.body.replace(/\s+$/, '') + '\n\n' + S.BODY_SKELETON : S.BODY_SKELETON; ta.value = st.body; update();
+  } }, 'Insertar estructura sugerida');
+  var assist = assistPanel('body', {
+    ph: 'Ej: que lea el contrato, marque las cláusulas de riesgo y devuelva un resumen de una página con lo que falta',
+    help: 'Contale a Claude cómo querés que trabaje este agente:',
+    get: function () { return st.body; },
+    set: function (t) { st.body = t; ta.value = t; }
+  });
+  return h('div', { class: 'stack' }, assist, ta, h('div', { class: 'quick' }, skeleton));
+}
+
+/* ── Qué puede usar ── */
+function ctlTools() {
+  var wrap = h('div', { class: 'tools stack' + (st.toolsMode === 'inherit' ? ' is-inherit' : '') });
+  var radios = {}, chips = {};
+  var note = h('p', { class: 'note' }, 'Con "Todo lo disponible" el agente puede usar TODO: comandos, escribir archivos y todos tus conectores. Destildá las que no quieras: quedan bloqueadas y el resto sigue habilitado. Es más seguro elegir solo lo que necesita.');
+  function isBlocked(n) { return S.parseToolList(st.disallowed).indexOf(n) !== -1; }
+  function quick(label, title, fn) { return h('button', { class: 'btn small', type: 'button', title: title, onclick: fn }, label); }
+  var quickRow = h('div', { class: 'quick tools-quick' },
+    quick('Todas', 'Marca todas las herramientas de la lista (los conectores se eligen aparte)', function () {
+      st.tools = S.TOOLS.map(function (t) { return t.name; }).filter(function (n) { return !isBlocked(n); });
+      setMode('list');
+    }),
+    quick('Solo lectura', 'Leer, buscar y listar archivos: lo más seguro', function () {
+      st.tools = ['Read', 'Grep', 'Glob'].filter(function (n) { return !isBlocked(n); });
+      setMode('list');
+    }),
+    quick('Ninguna', 'Destilda todo: solo conversa y razona', function () { st.tools = []; setMode('list'); }));
+  function setMode(m) {
+    st.toolsMode = m; radios[m].checked = true;
+    wrap.classList.toggle('is-inherit', m === 'inherit'); note.hidden = m !== 'inherit';
+    if (m === 'list') ensureMcpAllowed();
+    if (ui.syncAllowed) ui.syncAllowed();
+    update();
+  }
+  var modes = h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'lbl-tools' });
+  [['list', 'Solo lo que yo elija', 'Recomendado: todo lo demás queda afuera'], ['inherit', 'Todo lo disponible', 'Hereda todas las herramientas, conectores incluidos']].forEach(function (o) {
+    var id = 'f-toolsMode-' + o[0];
+    var input = h('input', { type: 'radio', name: 'f-toolsMode', id: id, value: o[0], checked: st.toolsMode === o[0] });
+    radios[o[0]] = input;
+    input.addEventListener('change', function () { setMode(o[0]); });
+    modes.append(h('label', { class: 'seg-opt', for: id, title: o[2] }, input, h('span', null, o[1])));
+  });
+  var groups = h('div', { class: 'chip-groups' });
+  S.TOOL_GROUPS.forEach(function (g) {
+    var row = h('div', { class: 'chip-group' }, h('div', { class: 'grp-name', title: g.plain }, h('span', null, g.label), riskChip(g.risk, false)));
+    g.tools.forEach(function (name) {
+      var tp = S.TOOL_PLAIN[name] || [name, ''];
+      var input = h('input', { type: 'checkbox', value: name, id: 'f-tool-' + name, checked: st.tools.indexOf(name) !== -1 });
+      chips[name] = input;
+      input.addEventListener('change', function () {
+        if (st.toolsMode === 'inherit') {
+          // "Todo lo disponible": destildar = bloquear esa herramienta; el resto (y los conectores) sigue habilitado.
+          setBlocked([name], !input.checked);
+          return;
+        }
+        var i = st.tools.indexOf(name);
+        if (input.checked && i === -1) st.tools.push(name);
+        if (!input.checked && i !== -1) st.tools.splice(i, 1);
+        if (input.checked) setBlocked([name], false); else update();
+      });
+      row.append(h('label', { class: 'chip', title: tp[0] + (tp[1] ? ': ' + tp[1] : '') }, input, h('span', null, h('b', null, tp[0]), h('small', null, name))));
+    });
+    groups.append(row);
+  });
+  var extra = bindText(h('input', { type: 'text', id: 'f-toolsExtra', autocomplete: 'off', spellcheck: 'false', placeholder: 'Ej: mcp__github__*, Agent(worker, reviewer)', 'aria-label': 'Otras herramientas, separadas por coma' }), 'toolsExtra');
+  extra.addEventListener('input', function () {
+    if (st.toolsMode === 'inherit' && extra.value.trim()) { st.toolsMode = 'list'; radios.list.checked = true; wrap.classList.remove('is-inherit'); note.hidden = true; update(); }
+  });
+  var more = h('details', { class: 'more' }, h('summary', null, 'Agregar otras herramientas por nombre (técnico)'), extra,
+    h('p', { class: 'help' }, 'Elegir un conector en "Conectores" ya agrega su patrón acá (mcp__nombre__*).'));
+  more.open = !!st.toolsExtra.trim();
+  note.hidden = st.toolsMode !== 'inherit';
+  ui.syncAllowed = function () {
+    var inh = st.toolsMode === 'inherit';
+    Object.keys(chips).forEach(function (n) { chips[n].checked = inh ? !isBlocked(n) : st.tools.indexOf(n) !== -1; });
+    radios[st.toolsMode].checked = true;
+    wrap.classList.toggle('is-inherit', st.toolsMode === 'inherit'); note.hidden = st.toolsMode !== 'inherit';
+    if (document.activeElement !== extra) extra.value = st.toolsExtra;
+    if (st.toolsExtra.trim()) more.open = true;
+  };
+  wrap.append(modes, note, quickRow, groups, more);
+  ui.syncAllowed();
+  return wrap;
+}
+
+/* ── Qué NO puede usar (lista con casillas) ── */
+function ctlBlocked() {
+  var boxes = {}, groupBtns = [];
+  var wrap = h('div', { class: 'stack' });
+  var list = h('div', { class: 'blocklist' });
+  S.TOOL_GROUPS.forEach(function (g) {
+    var btn = h('button', { class: 'btn small', type: 'button' });
+    var all = function () { var cur = S.parseToolList(st.disallowed); return g.tools.every(function (t) { return cur.indexOf(t) !== -1; }); };
+    btn.addEventListener('click', function () { setBlocked(g.tools, !all()); });
+    groupBtns.push({ btn: btn, all: all });
+    var box = h('div', { class: 'bl-group' }, h('div', { class: 'bl-head' }, h('b', null, g.label), riskChip(g.risk, false), h('small', null, g.plain), btn));
+    g.tools.forEach(function (name) {
+      var tp = S.TOOL_PLAIN[name] || [name, ''];
+      var input = h('input', { type: 'checkbox', value: name, id: 'f-block-' + name, checked: S.parseToolList(st.disallowed).indexOf(name) !== -1 });
+      boxes[name] = input;
+      input.addEventListener('change', function () { setBlocked([name], input.checked); });
+      box.append(h('label', { class: 'bl-row', for: input.id }, input,
+        h('span', { class: 'bl-txt' }, h('span', { class: 'bl-line' }, h('b', null, tp[0]), h('code', null, name)), tp[1] ? h('small', null, tp[1]) : null)));
+    });
+    list.append(box);
+  });
+  var extra = h('input', { type: 'text', id: 'f-disallowed', autocomplete: 'off', spellcheck: 'false', placeholder: 'Ej: mcp__Gmail__send_message, mcp__github__delete_branch', 'aria-label': 'Otras herramientas bloqueadas, separadas por coma' });
+  function otherNames() { return S.parseToolList(st.disallowed).filter(function (n) { return !TOOL_NAMES[n]; }); }
+  extra.value = otherNames().join(', ');
+  extra.addEventListener('input', function () {
+    var known = S.parseToolList(st.disallowed).filter(function (n) { return TOOL_NAMES[n]; });
+    var typed = S.parseToolList(extra.value);
+    st.disallowed = known.concat(typed.filter(function (n) { return known.indexOf(n) === -1; })).join(', ');
+    update();
+  });
+  var more = h('details', { class: 'more' }, h('summary', null, 'Bloquear acciones puntuales de un conector (técnico)'), extra,
+    h('p', { class: 'help' }, 'Útil para dejar a un conector en modo lectura. Ejemplo: elegís Gmail pero bloqueás mcp__Gmail__send_message para que pueda leer y no enviar.'));
+  more.open = otherNames().length > 0;
+  ui.syncBlocked = function () {
+    var cur = S.parseToolList(st.disallowed);
+    Object.keys(boxes).forEach(function (n) { boxes[n].checked = cur.indexOf(n) !== -1; });
+    groupBtns.forEach(function (g) { g.btn.textContent = g.all() ? 'Desbloquear grupo' : 'Bloquear grupo'; });
+    if (document.activeElement !== extra) extra.value = otherNames().join(', ');
+    if (otherNames().length) more.open = true;
+  };
+  ui.syncBlocked();
+  wrap.append(h('p', { class: 'note soft' }, 'Con "Solo lo que yo elija" lo demás ya queda afuera. Bloquear acá es una segunda traba: sirve si más adelante alguien le suma herramientas.'), list, more);
+  return wrap;
+}
+
+/* ── Conectores (MCP): lista del usuario ── */
+function openMcpDialog() { $('#mcp-error').hidden = true; $('#mcp-text').value = ''; $('#mcp-dlg').showModal(); }
+function toggleMcp(name, on) {
+  var pattern = S.mcpToolPattern(name);
+  if (on) {
+    if (!st.mcp.some(function (m) { return m.name.trim() === name; })) st.mcp.push({ kind: 'ref', name: name, type: 'stdio', command: '', args: '', url: '', extra: {} });
+    if (st.toolsMode === 'list') addExtra(pattern);
+  } else {
+    st.mcp = st.mcp.filter(function (m) { return m.name.trim() !== name; });
+    removeExtra(pattern);
+  }
+  if (ui.syncAllowed) ui.syncAllowed();
+  if (ui.syncMcpInline) ui.syncMcpInline();
+  update();
+}
+function ctlMcpPicker() {
+  var status = h('p', { class: 'mcp-status', role: 'status', 'aria-live': 'polite' });
+  var list = h('div', { class: 'mcp-list' });
+  var nameInput = h('input', { type: 'text', id: 'f-mcp-name', autocomplete: 'off', spellcheck: 'false', placeholder: 'Agregar uno por nombre (ej. github)', 'aria-label': 'Nombre de un conector' });
+  var forget = h('button', { class: 'btn small', type: 'button', onclick: function () { inventory = []; saveInventory(); render(); toast('Lista de conectores borrada de este navegador'); } }, 'Olvidar la lista');
+  var addBtn = h('button', { class: 'btn small', type: 'button' }, 'Agregar');
+  function chosen() { return st.mcp.map(function (m) { return m.name.trim(); }).filter(Boolean); }
+  function row(s, on, unknown) {
+    var id = 'f-mcp-' + (++uid);
+    var input = h('input', { type: 'checkbox', id: id, checked: on });
+    input.addEventListener('change', function () { toggleMcp(s.name, input.checked); render(); });
+    return h('label', { class: 'mcp-row', for: id }, input,
+      h('span', { class: 'bl-txt' },
+        h('span', { class: 'bl-line' }, h('b', null, s.name),
+          s.type ? h('span', { class: 'tag-chip' }, s.type) : null,
+          s.status ? h('span', { class: 'tag-chip' + (s.status === 'conectado' ? '' : ' warn') }, s.status) : null,
+          unknown ? h('span', { class: 'tag-chip warn' }, 'no figura en tu lista') : null),
+        h('small', null, 'Habilita ', h('code', null, S.mcpToolPattern(s.name)))));
+  }
+  function render() {
+    list.textContent = '';
+    var picked = chosen(), shown = {};
+    inventory.forEach(function (s) { shown[s.name] = true; list.append(row(s, picked.indexOf(s.name) !== -1, false)); });
+    picked.forEach(function (n) { if (!shown[n]) { shown[n] = true; list.append(row({ name: n }, true, true)); } });
+    if (!list.children.length) list.append(h('p', { class: 'mcp-empty' }, 'Todavía no hay conectores en la lista. Tocá "Traer mis conectores" o agregá uno por nombre.'));
+    status.textContent = inventory.length ? inventory.length + (inventory.length === 1 ? ' conector en tu lista' : ' conectores en tu lista') + (picked.length ? ' · ' + picked.length + ' elegido' + (picked.length === 1 ? '' : 's') : '') : '';
+    forget.hidden = !inventory.length;
+  }
+  function add() { var n = nameInput.value.trim(); if (!n) return; toggleMcp(n, true); nameInput.value = ''; render(); }
+  addBtn.addEventListener('click', add);
+  nameInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  ui.syncMcp = render;
+  render();
+  var how = h('details', { class: 'more' }, h('summary', null, '¿Cómo traigo mis conectores?'),
+    h('div', { class: 'how' },
+      h('ol', null,
+        h('li', null, 'En una terminal, dentro de tu proyecto, corré ', h('code', null, 'claude mcp list'), ', copiá lo que muestra y pegalo en "Traer mis conectores".'),
+        h('li', null, 'O cargá un archivo ', h('code', null, '.mcp.json'), ' (o ', h('code', null, '~/.claude.json'), ') con "Cargar un .mcp.json…".'),
+        h('li', null, 'Con la skill agent-builder: ', h('code', null, 'node scripts/open-studio.js --open'), ' abre este taller con tu lista ya cargada.')),
+      h('p', { class: 'help' }, 'Solo se leen nombre y tipo. Las claves, contraseñas, URLs y variables de entorno se descartan, y la lista queda solo en este navegador. Los conectores de claude.ai (Gmail, Drive…) también aparecen en ', h('code', null, 'claude mcp list'), '.')));
+  return h('div', { class: 'stack' },
+    h('div', { class: 'mcp-tools' },
+      h('button', { class: 'btn small primary', type: 'button', onclick: openMcpDialog }, 'Traer mis conectores'),
+      h('button', { class: 'btn small', type: 'button', onclick: function () { $('#mcp-file').click(); } }, 'Cargar un .mcp.json…'), forget),
+    status, list,
+    h('div', { class: 'add-row' }, nameInput, addBtn),
+    h('p', { class: 'note' }, 'Elegir un conector le da acceso a TODAS sus acciones (leer, pero también enviar o borrar, según el conector). Para limitarlo, bloqueá acciones puntuales en "Qué NO puede hacer".'),
+    how);
+}
+
+/* ── Calidad, costo y memoria ── */
+function ctlModel() {
+  var custom = bindText(h('input', { type: 'text', id: 'f-modelCustom', placeholder: 'claude-opus-5-5', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'ID completo del modelo' }), 'modelCustom');
+  var sync = function (v) { custom.hidden = v !== 'custom'; };
+  var main = [{ value: '', title: 'Que decida la conversación', desc: 'Usa el modelo con el que estés trabajando en ese momento.' }].concat(['sonnet', 'opus', 'haiku', 'fable'].map(function (v) {
+    return { value: v, title: S.MODEL_PLAIN[v].label, desc: S.MODEL_PLAIN[v].what, code: v };
+  }));
+  var more = h('details', { class: 'more' }, h('summary', null, 'Otras opciones'),
+    optCards('model', 'model', [
+      { value: 'inherit', title: S.MODEL_PLAIN.inherit.label + ' (explícito)', desc: S.MODEL_PLAIN.inherit.what, code: 'inherit' },
+      { value: 'custom', title: 'Escribir un ID de modelo', desc: 'Para un modelo concreto, por ejemplo claude-opus-5-5.', code: 'ID completo' }], sync), custom);
+  more.open = st.model === 'inherit' || st.model === 'custom';
+  sync(st.model);
+  return h('div', { class: 'stack' }, optCards('model', 'model', main, sync), more);
+}
+var EFFORT_LABEL = { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' };
+var EFFORT_IMPL = {
+  '': 'Automático: usa el esfuerzo de la conversación. Si dudás, dejalo así.',
+  low: 'Bajo: responde rápido y gasta poco. Ideal para tareas mecánicas (clasificar, resumir algo corto). En problemas difíciles puede quedarse corto.',
+  medium: 'Medio: buen equilibrio entre calidad, velocidad y costo para el día a día.',
+  high: 'Alto: piensa más antes de actuar. Conviene para análisis o decisiones con matices. Tarda y cuesta más.',
+  xhigh: 'Muy alto: para problemas complejos de varios pasos. Notablemente más lento y caro; no lo uses para tareas simples.',
+  max: 'Máximo: todo el razonamiento disponible. Solo para lo más difícil: es el más lento y caro, y no todos los modelos lo admiten.'
+};
+var TURNS_IMPL = function (v) {
+  var n = parseInt(v, 10);
+  if (!v || !n) return 'Sin límite: trabaja hasta terminar. Para tareas largas está bien, pero si se traba puede gastar mucho sin avisar.';
+  if (n <= 10) return n + ' pasos: para tareas cortas y concretas (responder una consulta, revisar un archivo). En algo grande va a frenar a mitad de camino.';
+  if (n <= 25) return n + ' pasos: alcanza para la mayoría de las tareas del día a día y corta a tiempo si se pierde.';
+  if (n <= 50) return n + ' pasos: para trabajos que recorren muchos archivos o fuentes. Puede gastar bastante antes de frenar.';
+  return n + ' pasos: para trabajos muy largos. Casi no limita: revisá que realmente lo necesite.';
+};
+function ctlEffort() {
+  var impl = h('p', { class: 'impl', 'aria-live': 'polite' });
+  ui.effortImpl = function () { impl.textContent = EFFORT_IMPL[st.effort || ''] || ''; };
+  ui.effortImpl();
+  return h('div', { class: 'stack' },
+    seg('effort', 'effort', [['', 'Automático', 'No definir: lo decide el modelo']].concat(S.EFFORTS.map(function (e) { return [e, EFFORT_LABEL[e] || e, e]; }))),
+    impl);
+}
+function ctlNumber(prop, id, ph, min, step) {
+  var el = h('input', { type: 'number', id: id, min: String(min), step: String(step), placeholder: ph, inputmode: 'numeric' });
+  return bindText(el, prop);
+}
+function ctlMaxTurns() {
+  var input = ctlNumber('maxTurns', 'f-maxTurns', 'sin límite', 1, 1);
+  var quick = h('div', { class: 'quick', role: 'group', 'aria-label': 'Atajos de límite' });
+  [['10', 'Corto (10)'], ['20', 'Normal (20)'], ['40', 'Largo (40)'], ['80', 'Muy largo (80)'], ['', 'Sin límite']].forEach(function (o) {
+    quick.append(h('button', { class: 'btn small', type: 'button', onclick: function () { st.maxTurns = o[0]; input.value = o[0]; update(); } }, o[1]));
+  });
+  var impl = h('p', { class: 'impl', 'aria-live': 'polite' });
+  ui.turnsImpl = function () { impl.textContent = TURNS_IMPL(st.maxTurns); };
+  ui.turnsImpl();
+  return h('div', { class: 'stack' }, input, quick, impl);
+}
+function memoryField() {
+  var scopes = [
+    { value: 'project', title: 'Del proyecto', desc: 'Recuerda cosas de este proyecto y se comparte con el equipo.' },
+    { value: 'local', title: 'Del proyecto, solo mía', desc: 'Recuerda cosas de este proyecto, pero no se comparte.' },
+    { value: 'user', title: 'Mía, en todos los proyectos', desc: 'Lleva lo aprendido a cualquier proyecto. No se comparte.' }];
+  var cards = optCards('memory', 'memory', scopes);
+  return featureField('memory', {
+    isOn: function () { return !!st.memory; },
+    turnOn: function () { st.memory = 'project'; var r = cards.querySelector('input[value="project"]'); if (r) r.checked = true; },
+    turnOff: function () { st.memory = ''; },
+    body: cards
+  });
+}
+
+/* ── Ajustes avanzados ── */
+function ctlTags(prop, id, ph) {
+  var list = h('ul', { class: 'tags', 'aria-label': 'Elementos agregados' });
+  var input = h('input', { type: 'text', id: id, autocomplete: 'off', spellcheck: 'false', placeholder: ph });
+  function renderTags() {
+    list.textContent = '';
+    st[prop].forEach(function (t, i) {
+      list.append(h('li', null, h('span', null, t), h('button', { type: 'button', 'aria-label': 'Quitar ' + t, onclick: function () { st[prop].splice(i, 1); renderTags(); update(); } }, '×')));
+    });
+  }
+  function add(v) {
+    var changed = false;
+    v.split(',').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (x) { if (st[prop].indexOf(x) === -1) { st[prop].push(x); changed = true; } });
+    if (changed) { renderTags(); update(); }
+  }
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input.value); input.value = ''; } });
+  input.addEventListener('blur', function () { if (input.value.trim()) { add(input.value); input.value = ''; } });
+  renderTags();
+  return h('div', null, list, input);
+}
+function bindField(el, obj, prop) {
+  el.value = obj[prop] || '';
+  el.addEventListener('input', function () { obj[prop] = el.value; update(); });
+  return el;
+}
+function ctlHooks() {
+  var box = h('div', { class: 'rows' });
+  function render() {
+    box.textContent = '';
+    st.hooks.forEach(function (hk, i) {
+      var ev = h('select', { 'aria-label': 'Evento del control' });
+      S.HOOK_EVENTS.concat(S.HOOK_EVENTS.indexOf(hk.event) === -1 ? [hk.event] : []).forEach(function (e) { ev.append(h('option', { value: e, selected: hk.event === e }, e)); });
+      ev.addEventListener('change', function () { hk.event = ev.value; update(); });
+      box.append(h('div', { class: 'rowbox' }, ev,
+        bindField(h('input', { type: 'text', placeholder: 'a qué herramienta (Bash, Edit|Write)', 'aria-label': 'Herramienta que lo dispara', autocomplete: 'off', spellcheck: 'false' }), hk, 'matcher'),
+        bindField(h('input', { type: 'text', placeholder: './scripts/validar.sh', 'aria-label': 'Comando a ejecutar', autocomplete: 'off', spellcheck: 'false' }), hk, 'command'),
+        h('button', { class: 'btn small rm', type: 'button', onclick: function () { st.hooks.splice(i, 1); render(); update(); } }, 'Quitar')));
+    });
+    box.append(h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: function () { st.hooks.push({ event: 'PreToolUse', matcher: '', command: '', extra: {} }); render(); update(); } }, '+ Agregar un control')));
+  }
+  render();
+  return box;
+}
+function ctlMcpInline() {
+  var box = h('div', { class: 'rows' });
+  function render() {
+    box.textContent = '';
+    st.mcp.forEach(function (m, i) {
+      if (m.kind !== 'inline') return;
+      var row = h('div', { class: 'rowbox' });
+      row.append(bindField(h('input', { type: 'text', placeholder: 'nombre (ej. playwright)', 'aria-label': 'Nombre del conector', autocomplete: 'off', spellcheck: 'false' }), m, 'name'));
+      var type = h('select', { 'aria-label': 'Tipo de conector' });
+      S.MCP_TYPES.forEach(function (t) { type.append(h('option', { value: t, selected: m.type === t }, t)); });
+      type.addEventListener('change', function () { m.type = type.value; render(); update(); });
+      row.append(type);
+      if (m.type === 'stdio') {
+        row.append(bindField(h('input', { type: 'text', placeholder: 'comando (npx)', 'aria-label': 'Comando', autocomplete: 'off', spellcheck: 'false' }), m, 'command'));
+        row.append(bindField(h('input', { type: 'text', placeholder: 'args: -y @playwright/mcp@latest', 'aria-label': 'Argumentos', autocomplete: 'off', spellcheck: 'false' }), m, 'args'));
+      } else {
+        row.append(bindField(h('input', { type: 'text', placeholder: m.type === 'ws' ? 'wss://…' : 'https://…', 'aria-label': 'URL', autocomplete: 'off', spellcheck: 'false' }), m, 'url'));
+      }
+      row.append(h('button', { class: 'btn small rm', type: 'button', onclick: function () { st.mcp.splice(i, 1); render(); if (ui.syncMcp) ui.syncMcp(); update(); } }, 'Quitar'));
+      box.append(row);
+    });
+    box.append(h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: function () {
+      st.mcp.push({ kind: 'inline', name: '', type: 'stdio', command: '', args: '', url: '', extra: {} }); render(); update();
+    } }, '+ Definir un conector nuevo')));
+  }
+  ui.syncMcpInline = render;
+  render();
+  return h('div', { class: 'stack' }, box, h('p', { class: 'note soft' }, 'Un conector definido acá vive solo mientras corre este agente. No pongas claves ni contraseñas en el archivo: usá variables de entorno.'));
+}
+function advancedFields() {
+  var fields = [];
+  fields.push(fieldBlock('permissionMode', optCards('permissionMode', 'permissionMode',
+    [{ value: '', title: 'Que decida la conversación', desc: 'Hereda cómo esté trabajando la sesión principal.' }].concat(['default', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'].map(function (m) {
+      return { value: m, title: S.MODE_PLAIN[m].label, desc: S.MODE_PLAIN[m].what, code: m, risk: m === 'bypassPermissions' ? 'alto' : (m === 'default' || m === 'plan' ? 'bajo' : 'medio') };
+    }))), null, { noRisk: true }));
+  fields.push(featureField('isolation', { isOn: function () { return st.isolation === 'worktree'; }, turnOn: function () { st.isolation = 'worktree'; }, turnOff: function () { st.isolation = ''; } }));
+  fields.push(featureField('background', { isOn: function () { return st.background === 'true'; }, turnOn: function () { st.background = 'true'; }, turnOff: function () { st.background = ''; } }));
+  fields.push(featureField('omitClaudeMd', { isOn: function () { return st.omitClaudeMd === 'true'; }, turnOn: function () { st.omitClaudeMd = 'true'; }, turnOff: function () { st.omitClaudeMd = ''; } }));
+  fields.push(fieldBlock('skills', ctlTags('skills', 'f-skills', 'nombre de la skill y Enter')));
+  var ip = ctlText('initialPrompt', 'f-initialPrompt', 'Ej: Revisá los pendientes de hoy y resumilos.', 2);
+  var ipAssist = assistPanel('initialPrompt', {
+    ph: 'Ej: que al arrancar revise los pendientes del día y arme un resumen',
+    help: 'Contale a Claude qué debería hacer el agente apenas arranca:',
+    get: function () { return st.initialPrompt; },
+    set: function (t) { st.initialPrompt = t; ip.value = t; }
+  });
+  fields.push(featureField('initialPrompt', {
+    isOn: function () { return !!st.initialPrompt.trim(); },
+    turnOn: function () { /* se escribe en el campo */ }, turnOff: function () { st.initialPrompt = ''; ip.value = ''; },
+    body: h('div', { class: 'stack' }, ipAssist, ip)
+  }));
+  fields.push(fieldBlock('hooks', ctlHooks()));
+  var inline = fieldBlock('mcpServers', ctlMcpInline(), null, { label: 'Conectores definidos a mano', what: 'Para definir un conector nuevo (comando o URL) que no esté en tu lista. Los de tu lista se eligen en la sección "Conectores".', noTech: true });
+  inline.dataset.field = 'mcpServers-inline';
+  fields.push(inline);
+  var win = ctlNumber('autoCompactWindow', 'f-autoCompactWindow', '100000 o más', 100000, 10000);
+  fields.push(featureField('autoCompactWindow', {
+    isOn: function () { return st.autoCompactWindow !== ''; },
+    turnOn: function () { st.autoCompactWindow = '150000'; win.value = '150000'; }, turnOff: function () { st.autoCompactWindow = ''; win.value = ''; }, body: win
+  }));
+  var ttlImpl = h('p', { class: 'impl', 'aria-live': 'polite' });
+  ui.ttlImpl = function () { ttlImpl.textContent = st.cacheTtl === '5m' ? '5 minutos: lo normal. Si el agente trabaja de corrido, alcanza y es lo más barato.' : (st.cacheTtl === '1h' ? '1 hora: conviene si trabaja con pausas largas (espera respuestas, corre en segundo plano). Guardar la caché cuesta un poco más, pero se ahorra al retomar.' : ''); };
+  var ttl = h('div', { class: 'stack' }, seg('experimental', 'cacheTtl', [['5m', '5 minutos'], ['1h', '1 hora']]), ttlImpl);
+  fields.push(featureField('experimental', {
+    isOn: function () { return !!st.cacheTtl; },
+    turnOn: function () { st.cacheTtl = '1h'; var r = ttl.querySelector('input[value="1h"]'); if (r) r.checked = true; }, turnOff: function () { st.cacheTtl = ''; }, body: ttl
+  }));
+  return fields;
+}
+function ctlText(prop, id, ph, rows) {
+  var el = rows ? h('textarea', { id: id, rows: String(rows), placeholder: ph }) : h('input', { type: 'text', id: id, placeholder: ph, autocomplete: 'off' });
+  return bindText(el, prop);
+}
+
+/* ── Armado ── */
+function section(id, title, hint, open, content, cls) {
+  return h('details', { class: 'sec' + (cls ? ' ' + cls : ''), open: open, dataset: { sec: id } },
+    h('summary', null, h('span', { class: 'sec-title' }, title), hint ? h('span', { class: 'hint' }, hint) : null, id === 'adv' ? h('span', { class: 'adv-count', id: 'adv-count' }) : null),
+    h('div', { class: 'sec-body' }, content));
+}
+function buildForm() {
+  ui = {};
+  var root = $('#form');
+  root.textContent = '';
+  root.append(section('tpl', 'Empezá con una plantilla', 'Armadas para áreas de la empresa', false, buildTemplates()));
+  root.append(section('id', 'Quién es', 'Nombre, para qué sirve y dónde se guarda', false, [
+    fieldBlock('name', ctlName(), 'f-name'),
+    fieldBlock('description', ctlDescription(), 'f-description'),
+    fieldBlock('color', ctlColor()),
+    fieldBlock('look', ctlLook(), null, { label: 'Aspecto', what: 'Elegí el bichito, el sombrero y los lentes de tu agente. El color es el de arriba.', noTech: true, noRisk: true }),
+    fieldBlock('signature', ctlSignature(), null, { label: 'Firma en el chat', what: 'Una carita en caracteres con su nombre, al principio de cada respuesta. Es opcional: solo cambia cómo se presenta, no lo que hace.', noTech: true, noRisk: true }),
+    fieldBlock('scope', ctlScope(), null, { label: 'Quién puede usarlo', what: 'Define dónde se guarda el archivo y quién lo ve. No cambia lo que el agente sabe hacer.', noTech: true })]));
+  root.append(section('ins', 'Qué tiene que hacer', 'Sus instrucciones', false, fieldBlock('body', ctlBody(), 'f-body')));
+  root.append(section('acc', 'Qué puede y qué no puede tocar', 'Los permisos, de a uno', false, [
+    h('p', { class: 'sec-intro' }, 'Arranca con lo mínimo: solo leer y buscar. Sumá cada permiso solo si el trabajo lo necesita; abajo ves qué hace y qué riesgo tiene.'),
+    fieldBlock('tools', ctlTools()),
+    fieldBlock('disallowedTools', ctlBlocked(), null, { label: 'Qué NO puede hacer' })]));
+  root.append(section('con', 'Conectores a otras apps', 'Correo, calendario, tickets…', false, fieldBlock('mcpServers', ctlMcpPicker())));
+  root.append(section('cost', 'Calidad, costo y memoria', 'Qué tan bien y qué tan caro trabaja', false, [
+    fieldBlock('model', ctlModel()),
+    fieldBlock('effort', ctlEffort()),
+    fieldBlock('maxTurns', ctlMaxTurns(), 'f-maxTurns'),
+    memoryField()]));
+  root.append(section('adv', 'Ajustes avanzados', 'Para quien ya sabe qué hace cada opción', false, [
+    h('p', { class: 'sec-intro' }, 'Todo arranca apagado. Prendé solo lo que entiendas: cada opción explica qué cambia, y "Detalle técnico" muestra el nombre real en el archivo.')].concat(advancedFields()), 'adv'));
+  makeSteps(root);
+  annotate(root);
+}
+
+/* ═════════════ Paso a paso: todo cerrado, se edita de a una opción ═════════════ */
+var COLOR_ES = { red: 'rojo', blue: 'azul', green: 'verde', yellow: 'amarillo', purple: 'violeta', orange: 'naranja', pink: 'rosa', cyan: 'celeste' };
+function cut(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+function stepValue(key, fm) {
+  var def = fm[key] !== undefined;
+  switch (key) {
+    case 'name': return fm.name || 'sin completar';
+    case 'description': return fm.description ? cut(fm.description, 44) : 'sin completar';
+    case 'color': return fm.color ? (COLOR_ES[fm.color] || fm.color) : 'sin color';
+    case 'look': return [LOOK_LABEL.creature[st.creature], st.hat === 'auto' ? '' : LOOK_LABEL.hat[st.hat], st.glasses === 'ninguno' ? '' : LOOK_LABEL.glasses[st.glasses]].filter(Boolean).join(' · ').toLowerCase();
+    case 'signature': return st.sigOn ? S.signatureText(chatFace(fm), fm.name || 'agente', sigOpts(fm)).split('\n').pop().replace(/\*\*/g, '') : 'apagada';
+    case 'scope': return S.SCOPE_PLAIN[st.scope] ? S.SCOPE_PLAIN[st.scope].label : st.scope;
+    case 'body': var w = st.body.trim() ? st.body.trim().split(/\s+/).length : 0; return w ? w + ' palabras' : 'vacías';
+    case 'tools': return fm.tools === undefined ? 'hereda todas' : S.parseToolList(fm.tools).length + ' permitidas';
+    case 'disallowedTools': var n = S.parseToolList(fm.disallowedTools).length; return n ? n + ' bloqueadas' : 'nada bloqueado';
+    case 'mcpServers': var c = Array.isArray(fm.mcpServers) ? fm.mcpServers.length : 0; return c ? c + (c === 1 ? ' conector' : ' conectores') : 'ninguno';
+    case 'model': return def ? (S.MODEL_PLAIN[fm.model] ? S.MODEL_PLAIN[fm.model].label : fm.model) : 'sin definir';
+    case 'effort': return def ? fm.effort : 'por defecto';
+    case 'maxTurns': return def ? fm.maxTurns + ' pasos' : 'sin límite';
+    case 'memory': return def ? fm.memory : 'sin memoria';
+    default: return def ? 'activado' : 'apagado';
+  }
+}
+function stepIsSet(key, fm) {
+  if (key === 'signature') return st.sigOn;
+  if (key === 'scope' || key === 'look') return true;
+  if (key === 'body') return !!st.body.trim();
+  return fm[key] !== undefined;
+}
+function openStep(f, focus) {
+  var sec = f.closest('.sec');
+  if (sec) {
+    sec.open = true;
+    sec.querySelectorAll('.step').forEach(function (o) { if (o !== f) closeStep(o); });
+  }
+  f._body.hidden = false; f._btn.setAttribute('aria-expanded', 'true'); f.classList.add('is-open');
+  if (focus) {
+    f._btn.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    var c = f._body.querySelector('input:checked, input:not([type=hidden]), textarea, select');
+    if (c) c.focus({ preventScroll: true });
+  }
+}
+function closeStep(f) { f._body.hidden = true; f._btn.setAttribute('aria-expanded', 'false'); f.classList.remove('is-open'); }
+function goNext(f) {
+  var sec = f.closest('.sec');
+  var steps = Array.prototype.slice.call(sec.querySelectorAll('.step'));
+  var i = steps.indexOf(f);
+  closeStep(f);
+  if (i < steps.length - 1) { openStep(steps[i + 1], true); return; }
+  var secs = Array.prototype.slice.call(document.querySelectorAll('#form > .sec'));
+  var nextSec = secs[secs.indexOf(sec) + 1];
+  if (nextSec && nextSec.dataset.sec !== 'adv') {
+    sec.open = false; nextSec.open = true;
+    var first = nextSec.querySelector('.step');
+    if (first) openStep(first, true); else nextSec.querySelector('summary').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
+  sec.open = false;
+  $('#btn-create').focus();
+  toast('¡Listo! Revisá el resumen y tocá "Crear agente". Los ajustes avanzados son opcionales.');
+}
+function makeSteps(root) {
+  root.querySelectorAll('.sec').forEach(function (sec) {
+    sec.addEventListener('toggle', function () {
+      if (!sec.open) return;
+      root.querySelectorAll('.sec').forEach(function (o) { if (o !== sec && o.open) o.open = false; });
+    });
+    var body = sec.querySelector('.sec-body');
+    var fields = Array.prototype.slice.call(body.children).filter(function (c) { return c.classList.contains('field'); });
+    fields.forEach(function (f, i) {
+      var lab = f.querySelector('.field-label');
+      var label = lab ? lab.textContent : f.dataset.field;
+      var inner = h('div', { class: 'step-body', hidden: true });
+      while (f.firstChild) inner.append(f.firstChild);
+      var last = i === fields.length - 1;
+      inner.append(h('div', { class: 'step-next' }, h('button', { class: 'btn small primary', type: 'button', onclick: function () { goNext(f); } }, last ? 'Listo, siguiente paso →' : 'Listo, siguiente →')));
+      var val = h('span', { class: 'step-val' });
+      var btn = h('button', { type: 'button', class: 'step-head', 'aria-expanded': 'false', onclick: function () { if (inner.hidden) openStep(f, false); else closeStep(f); } },
+        h('span', { class: 'step-n', 'aria-hidden': 'true' }, String(i + 1)), h('span', { class: 'step-label' }, label), val, h('span', { class: 'step-chev', 'aria-hidden': 'true' }, '▸'));
+      f.classList.add('step');
+      f.append(btn, inner);
+      f._val = val; f._body = inner; f._btn = btn;
+    });
+  });
+  paintSteps();
+}
+/* ═════════════ Glosario: términos marcados + explicación al tocarlos ═════════════ */
+var GL = S.GLOSSARY.map(function (g) {
+  return { g: g, re: new RegExp('(?<![\\p{L}\\p{N}_])(?:' + g.match.join('|') + ')(?![\\p{L}\\p{N}_])', 'iu') };
+});
+var GL_SKIP = 'code, pre, textarea, input, select, script, style, button, a, summary, .gl, .step-head, .field-label, .sig-box, .chip, .plate, .plate-ascii, .stage-head, .risk, .pill, .seg-opt, .tabs, .cr-path, #gl-dlg, #gl-pop, .credits, .bar, .badge, .tech .badges';
+function glScope(el) { return el.closest('.step, .opt, .field, #panel-sum li, #panel-sum, .legend li, .sec, dialog, header') || document.body; }
+function annotate(root) {
+  if (!root) return;
+  var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: function (n) {
+    if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+    var p = n.parentElement; if (!p || p.closest(GL_SKIP)) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  } });
+  var nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(function (node) {
+    var scope = glScope(node.parentElement);
+    var seen = scope._glSeen || (scope._glSeen = {});
+    var cur = node;
+    for (var guard = 0; cur && guard < 6; guard++) {
+      var text = cur.nodeValue, best = null;
+      GL.forEach(function (t) {
+        if (seen[t.g.id]) return;
+        var m = t.re.exec(text);
+        if (m && (!best || m.index < best.i || (m.index === best.i && m[0].length > best.len))) best = { i: m.index, len: m[0].length, t: t };
+      });
+      if (!best) break;
+      seen[best.t.g.id] = true;
+      var mid = cur.splitText(best.i); var rest = mid.splitText(best.len);
+      var span = h('span', { class: 'gl', tabindex: '0', role: 'button', dataset: { gl: best.t.g.id }, 'aria-label': mid.nodeValue + ' (ver qué significa)' }, mid.nodeValue);
+      mid.replaceWith(span);
+      cur = rest;
+    }
+  });
+}
+function glById(id) { var r = null; S.GLOSSARY.forEach(function (g) { if (g.id === id) r = g; }); return r; }
+var glAnchor = null;
+function glShow(el) {
+  var g = glById(el.dataset.gl); if (!g) return;
+  var pop = $('#gl-pop');
+  pop.querySelector('.gl-t').textContent = g.term;
+  pop.querySelector('.gl-p').textContent = g.plain;
+  pop.querySelector('.gl-i span').textContent = g.implica;
+  pop.dataset.gl = g.id;
+  pop.hidden = false;
+  var r = el.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  var left = Math.min(Math.max(12, r.left), window.innerWidth - pw - 12);
+  var top = r.bottom + 8; if (top + ph > window.innerHeight - 80) top = Math.max(12, r.top - ph - 8);
+  pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  glAnchor = el;
+  $('#gl-pop-close').focus({ preventScroll: true });
+}
+function glHide(back) { var pop = $('#gl-pop'); if (pop.hidden) return; pop.hidden = true; if (back && glAnchor) glAnchor.focus({ preventScroll: true }); glAnchor = null; }
+function glOpenDialog(focusId) {
+  var list = $('#gl-list'); list.textContent = '';
+  S.GLOSSARY.slice().sort(function (a, b) { return a.term.localeCompare(b.term, 'es'); }).forEach(function (g) {
+    list.append(h('div', { class: 'gl-item' + (g.id === focusId ? ' hit' : ''), id: 'gl-' + g.id, dataset: { txt: (g.term + ' ' + g.plain + ' ' + g.implica + ' ' + g.match.join(' ')).toLowerCase() } },
+      h('dt', null, g.term), h('dd', null, g.plain), h('dd', { class: 'imp' }, h('b', null, 'Qué implica: '), g.implica)));
+  });
+  $('#gl-search').value = '';
+  $('#gl-dlg').showModal();
+  if (focusId) { var it = document.getElementById('gl-' + focusId); if (it) it.scrollIntoView({ block: 'center' }); } else $('#gl-search').focus();
+}
+function glInit() {
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('.gl');
+    if (t) { e.preventDefault(); e.stopPropagation(); if (glAnchor === t && !$('#gl-pop').hidden) glHide(); else glShow(t); return; }
+    if (!e.target.closest('#gl-pop')) glHide();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    var t = e.target.closest && e.target.closest('.gl');
+    if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); glShow(t); }
+    if (e.key === 'Escape') glHide(true);
+  });
+  window.addEventListener('scroll', function () { glHide(); }, { passive: true });
+  $('#gl-pop-close').addEventListener('click', function () { glHide(true); });
+  $('#gl-pop-all').addEventListener('click', function () { var id = $('#gl-pop').dataset.gl; glHide(); glOpenDialog(id); });
+  $('#btn-glossary').addEventListener('click', function () { glOpenDialog(null); });
+  $('#gl-close').addEventListener('click', function () { $('#gl-dlg').close(); });
+  $('#gl-search').addEventListener('input', function () {
+    var q = this.value.trim().toLowerCase();
+    document.querySelectorAll('#gl-list .gl-item').forEach(function (it) { it.hidden = !!q && it.dataset.txt.indexOf(q) === -1; });
+  });
+  annotate(document.querySelector('header'));
+  annotate(document.querySelector('.legend'));
+}
+function paintSteps() {
+  var fm = toFrontmatter(st);
+  document.querySelectorAll('#form .step').forEach(function (f) {
+    var k = f.dataset.field;
+    f._val.textContent = stepValue(k, fm);
+    f.classList.toggle('is-set', stepIsSet(k, fm));
+    var req = (k === 'name' || k === 'description') && !fm[k];
+    f.classList.toggle('is-missing', req);
+  });
+}
+function focusField(key) {
+  if (key === 'cacheTtl') key = 'experimental';
+  var el = document.querySelector('.field[data-field="' + key + '"]') || document.querySelector('.field[data-field="' + String(key).split('.')[0] + '"]');
+  if (!el) return;
+  for (var p = el.parentElement; p; p = p.parentElement) { if (p.tagName === 'DETAILS') p.open = true; }
+  if (el.classList.contains('step')) openStep(el, false);
+  el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+  var focusable = el.querySelector('input:checked, input, textarea, select, button');
+  if (focusable) focusable.focus({ preventScroll: true });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+/* ── Inventario de conectores del usuario (solo nombres) ── */
+var INV_KEY = 'agent-studio:mcp:v1';
+function mergeInventory(servers) {
+  var by = {};
+  inventory.forEach(function (s) { by[s.name] = s; });
+  var added = 0;
+  servers.forEach(function (s) {
+    if (!s || !s.name) return;
+    if (by[s.name]) { if (s.type) by[s.name].type = s.type; if (s.status) by[s.name].status = s.status; return; }
+    var item = { name: String(s.name), type: s.type ? String(s.type) : '', origin: s.origin ? String(s.origin) : '', status: s.status ? String(s.status) : '' };
+    by[item.name] = item; inventory.push(item); added++;
+  });
+  return added;
+}
+function saveInventory() {
+  try { localStorage.setItem(INV_KEY, JSON.stringify(inventory.map(function (s) { return { name: s.name, type: s.type, origin: s.origin, status: s.status }; }))); } catch (e) { /* sin almacenamiento */ }
+}
+function loadInventory() {
+  try { var raw = localStorage.getItem(INV_KEY); if (raw) mergeInventory(JSON.parse(raw)); } catch (e) { inventory = []; }
+  var el = document.getElementById('mcp-inventory');
+  if (el) { try { var parsed = S.parseMcpInventory(JSON.parse(el.textContent)); mergeInventory(parsed.servers); saveInventory(); } catch (e) { /* inventario embebido ilegible: se ignora */ } }
+}
+function importInventory(text) {
+  var parsed = S.parseMcpInventory(text);
+  if (!parsed.servers.length) return -1;
+  var before = inventory.length;
+  mergeInventory(parsed.servers); saveInventory();
+  if (ui.syncMcp) ui.syncMcp();
+  return inventory.length - before;
+}
+
+/* ═════════════ Salida ═════════════ */
+var diags = [], lastMd = '', lastJson = '', lastFmodel = null, blinkOn = false, lastHead = null;
+
+function renderCode(pre, text, isYaml) {
+  pre.textContent = '';
+  var inFm = false, fences = 0;
+  text.split('\n').forEach(function (line, i) {
+    var row = document.createElement('span');
+    if (isYaml && line === '---' && fences < 2) { fences++; inFm = fences === 1; row.className = 'fence'; row.textContent = line; }
+    else if (isYaml && inFm) {
+      var m = /^(\s*(?:-\s+)?)([A-Za-z_][\w.\-]*)(:)(.*)$/.exec(line);
+      if (m) { row.append(m[1]); row.append(h('span', { class: 'k' }, m[2])); row.append(m[3] + m[4]); } else row.textContent = line;
+    } else row.textContent = line;
+    pre.append(row, document.createTextNode('\n'));
+  });
+}
+
+/* ═════════════ Resumen en lenguaje simple ═════════════ */
+var VERDICT = {
+  bajo: 'Solo consulta: puede leer y analizar, pero no cambia nada ni sale a internet.',
+  medio: 'Puede modificar archivos, salir a internet o usar conectores. Conviene revisar lo que produce.',
+  alto: 'Puede ejecutar comandos o actuar sin pedir permiso. Usalo solo si sabés bien qué hace.'
+};
+function renderSummary(fm) {
+  var box = $('#panel-sum'); box.textContent = '';
+  var s;
+  try { s = S.summarizeAccess(fm); } catch (e) { box.append(h('p', { class: 'help' }, 'No se pudo armar el resumen con la configuración actual.')); return; }
+  box.append(h('div', { class: 'verdict ' + s.level }, h('span', { class: 'v-dot' }),
+    h('div', null, h('b', null, 'Riesgo ' + S.RISK_LABEL[s.level].toLowerCase()), h('p', null, VERDICT[s.level]))));
+  box.append(h('div', { class: 'sum-cols' },
+    h('div', null, h('h3', null, 'Puede'),
+      s.can.length ? h('ul', null, s.can.map(function (c) { return h('li', null, h('span', null, c.text, riskChip(c.risk, false))); })) : h('p', { class: 'help' }, 'Solo conversar y razonar.')),
+    h('div', { class: 'no' }, h('h3', null, 'No puede'),
+      s.cannot.length ? h('ul', null, s.cannot.map(function (c) { return h('li', null, c.text); })) : h('p', { class: 'help' }, 'No tiene prohibiciones explícitas.'))));
+  box.append(h('div', { class: 'checks' }, h('h3', null, 'Controles'),
+    h('ul', null, s.checklist.map(function (c) { return h('li', { class: c.ok ? null : 'bad' }, c.text); }))));
+  if (s.notes.length) {
+    box.append(h('div', { class: 'notes' }, h('h3', null, 'A tener en cuenta'),
+      h('ul', null, s.notes.map(function (n) { return h('li', { class: n.tone }, n.text); }))));
+  }
+  var ready = !!(fm.name && fm.description);
+  if (!ready) box.append(h('p', { class: 'help' }, 'Completá el nombre y la descripción para que la ficha quede lista para compartir.'));
+  box.append(h('div', { class: 'row-actions' },
+    h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(S.accessCard({ frontmatter: toFrontmatter(st), body: fullBody() }, { scope: st.scope }), 'Ficha copiada: lista para mandar a quien aprueba'); } }, 'Copiar ficha de aprobación'),
+    h('button', { class: 'btn small', type: 'button', onclick: function () {
+      var f = toFrontmatter(st);
+      saveFile((f.name || 'agente') + '-ficha.md', S.accessCard({ frontmatter: f, body: fullBody() }, { scope: st.scope }), 'text/markdown');
+    } }, 'Descargar ficha')));
+}
+
+function refresh() {
+  var fm = toFrontmatter(st);
+  var agent = { frontmatter: fm, body: fullBody() };
+  paintSignature();
+  paintSteps();
+  ['effortImpl', 'turnsImpl', 'ttlImpl'].forEach(function (k) { if (ui[k]) ui[k](); });
+  lastMd = S.emitAgentFile(agent);
+  lastJson = JSON.stringify(S.toCliJson(agent), null, 2);
+  diags = S.sortDiagnostics(S.validate(agent, { scope: st.scope }));
+  var errs = diags.filter(function (d) { return d.level === 'error'; }).length;
+  var warns = diags.filter(function (d) { return d.level === 'warn'; }).length;
+
+  renderCode($('#out-md'), lastMd, true);
+  renderCode($('#out-json'), lastJson, false);
+  $('#dest-path').textContent = S.agentPath(fm.name, st.scope);
+  $('#check-count').textContent = '(' + (errs + warns) + ')';
+  renderSummary(fm);
+  annotate($('#panel-sum'));
+  var advKeys = ['permissionMode', 'background', 'omitClaudeMd', 'isolation', 'autoCompactWindow', 'skills', 'initialPrompt', 'hooks', 'experimental'];
+  var advN = advKeys.filter(function (k) { return fm[k] !== undefined; }).length;
+  if (Array.isArray(fm.mcpServers) && fm.mcpServers.some(function (e) { return typeof e !== 'string'; })) advN++;
+  var advEl = document.getElementById('adv-count');
+  if (advEl) advEl.textContent = advN ? advN + (advN === 1 ? ' activo' : ' activos') : '';
+
+  var list = $('#diags'); list.textContent = '';
+  if (!diags.length) list.append(h('li', { class: 'diag info' }, h('span', { class: 'lv' }, 'ok'), h('span', null, 'Sin observaciones.')));
+  diags.forEach(function (d) {
+    var text = h('span', null, d.field ? h('button', { type: 'button', onclick: function () { focusField(d.field === 'body' ? 'body' : d.field); } }, h('span', { class: 'f' }, d.field), ' — ', d.message) : d.message);
+    list.append(h('li', { class: 'diag ' + d.level }, h('span', { class: 'lv' }, d.level === 'error' ? 'error' : (d.level === 'warn' ? 'aviso' : 'nota')), text));
+  });
+  var om = $('#omitted'); om.textContent = '';
+  S.FIELDS.forEach(function (f) { if (fm[f.key] === undefined) om.append(h('li', null, h('code', null, f.key), ' → ', f.whenOmitted)); });
+
+  var chips = $('#status-chips'); chips.textContent = '';
+  chips.append(h('span', { class: 'pill ' + (errs ? 'err' : 'ok') }, errs ? errs + (errs === 1 ? ' error' : ' errores') : 'sin errores'));
+  if (warns) chips.append(h('span', { class: 'pill warn' }, warns + (warns === 1 ? ' aviso' : ' avisos')));
+  chips.append(h('span', { class: 'pill info' }, Object.keys(fm).filter(function (k) { return S.FIELD_ORDER.indexOf(k) !== -1; }).length + '/19 campos'));
+  $('#bar-status').textContent = errs ? 'Hay ' + errs + (errs === 1 ? ' error' : ' errores') + ': revisá la pestaña Chequeo' : 'Listo para copiar';
+
+  lastFmodel = S.faceModel(fm);
+  var seed = hashStr(fm.name || 'agente') + st.seed * 7919;
+  var ok = errs === 0 && !!fm.name && !!fm.description;
+  lastHead = paintFace(lastFmodel, { seed: seed, blink: false, errs: errs, ok: ok, look: stLook() });
+  lastOpt = { seed: seed, errs: errs, ok: ok };
+  $('#screen').style.setProperty('--agent', COLOR_HEX[lastFmodel.color || 'none']);
+  $('#plate-name').textContent = fm.name || 'sin-nombre';
+  $('#plate-sub').textContent = [lastFmodel.model !== 'unset' ? lastFmodel.model : 'modelo: ?', lastFmodel.effort !== 'unset' ? lastFmodel.effort : null, lastFmodel.mode !== 'unset' ? lastFmodel.mode : null].filter(Boolean).join(' · ');
+  $('#seed-info').textContent = 'variante ' + (st.seed + 1);
+  updateHotspots(lastHead);
+  updateLegend();
+  persist();
+}
+var lastOpt = null;
+
+function updateHotspots(head) {
+  hotRect('color', [MX + 3, MY + 3, 24, 6]);
+  hotRect('model', [MX, 0, 30, MY]);
+  hotRect('effort', [head.eyes[0][0] - 3, head.eyes[0][1] - 4, head.eyes[1][0] - head.eyes[0][0] + 7, 7]);
+  hotRect('mouth', [head.mouth[0] - 1, head.mouth[1] - 1, 9, 5]);
+  hotRect('bubble', [33, 3, 7, 6]);
+  hotEls.bubble.hidden = !lastFmodel.bubble;
+}
+
+function updateLegend() {
+  var f = $('#legend-face'); f.textContent = '';
+  [['Sombrero / cabeza', 'model', 'haiku: brote · sonnet: gorro · opus: corona · fable: mago · sin definir: mechón'],
+    ['Ojos', 'effort', 'low dormido · medium · high atento · xhigh ceño · max láser'],
+    ['Boca', 'permissionMode', 'recta · sonrisa · dientes · cierre · colmillos · "o" (plan)'],
+    ['Color de piel', 'color', 'el color elegido (gris si no hay)'],
+    ['Batería', 'maxTurns', 'segmentos ∝ turnos · ∞ sin límite'],
+    ['Translúcido', 'background', 'background: true'],
+    ['Globo "!"', 'initialPrompt', 'hay primer mensaje'],
+    ['Gota / destello', 'chequeo', 'errores / listo']].forEach(function (r) {
+    f.append(h('li', null, h('span', null, r[0] + ' → ' + r[1]), h('span', null, r[2])));
+  });
+  var s = $('#legend-slots'); s.textContent = '';
+  S.SLOT_ORDER.forEach(function (key) {
+    var state = lastFmodel.slots[key];
+    s.append(h('li', { class: state }, h('span', null, SLOT_INFO[key].label + ' · ' + SLOT_INFO[key].tip), h('span', null, state === 'on' ? 'activo' : (state === 'inherit' ? 'heredado' : '—'))));
+  });
+}
+
+function paintAgain() {
+  if (!lastFmodel || !lastOpt) return;
+  paintFace(lastFmodel, { seed: lastOpt.seed, blink: blinkOn, errs: lastOpt.errs, ok: lastOpt.ok, look: stLook() });
+}
+function blinkLoop() {
+  if (reduceMotion) return;
+  setTimeout(function () {
+    blinkOn = true; paintAgain();
+    setTimeout(function () { blinkOn = false; paintAgain(); blinkLoop(); }, 130);
+  }, 2600 + Math.random() * 2600);
+}
+
+var raf = 0;
+function update() { cancelAnimationFrame(raf); raf = requestAnimationFrame(refresh); }
+
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) { /* sin almacenamiento: no pasa nada */ }
+}
+
+/* ═════════════ Acciones ═════════════ */
+var toastTimer = 0;
+function toast(msg, action) {
+  var t = $('#toast'); t.textContent = '';
+  t.append(h('span', null, msg));
+  if (action) t.append(h('button', { type: 'button', onclick: function () { action.fn(); t.hidden = true; } }, action.label));
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.hidden = true; }, action ? 7000 : 2600);
+}
+function copyText(text, okMsg) {
+  var done = function () { toast(okMsg || 'Copiado'); };
+  var fallback = function () {
+    var ta = h('textarea', { style: 'position:fixed;opacity:0;top:0;left:0', 'aria-hidden': 'true' });
+    ta.value = text; document.body.append(ta); ta.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    if (ok) done(); else toast('No se pudo copiar solo: seleccioná el texto del panel y copialo.');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+function saveFile(filename, text, mime) {
+  var inViewer = !!(window.claude && typeof window.claude.use === 'function');
+  var viaAnchor = function () {
+    if (inViewer) { toast('Acá no se puede descargar: usá "Copiar .md".'); return; }
+    try {
+      var url = URL.createObjectURL(new Blob([text], { type: mime || 'text/markdown' }));
+      var a = h('a', { href: url, download: filename }); document.body.append(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+      toast('Descargando ' + filename);
+    } catch (e) { toast('No se pudo descargar: usá "Copiar .md".'); }
+  };
+  if (!inViewer) { viaAnchor(); return; }
+  window.claude.use('downloads').then(function (dl) {
+    if (!dl) { viaAnchor(); return; }
+    return dl.save({ filename: filename, data: text }).then(function () { toast('Guardado ' + filename); }, function (err) {
+      if (err && err.code === 'declined') return;
+      toast('No se pudo guardar el archivo: usá "Copiar .md".');
+    });
+  }, viaAnchor);
+}
+function saveBinary(filename, bytes) {
+  var inViewer = inViewerNow();
+  var viaAnchor = function () {
+    if (inViewer) { toast('Acá no se puede descargar el archivo.'); return; }
+    try {
+      var url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+      var a = h('a', { href: url, download: filename }); document.body.append(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+      toast('Descargando ' + filename);
+    } catch (e) { toast('No se pudo descargar el archivo.'); }
+  };
+  if (!inViewer) { viaAnchor(); return; }
+  window.claude.use('downloads').then(function (dl) {
+    if (!dl) { viaAnchor(); return; }
+    return dl.save({ filename: filename, data: new Blob([bytes]) }).then(function () { toast('Guardado ' + filename); }, function (err) {
+      if (err && err.code === 'declined') return;
+      toast('No se pudo guardar el plugin.');
+    });
+  }, viaAnchor);
+}
+function fileName() { return (toFrontmatter(st).name || 'agente') + '.md'; }
+
+/* ═════════════ Crear: guardar el archivo donde corresponde ═════════════ */
+var lastCreated = null;
+function inViewerNow() { return !!(window.claude && typeof window.claude.use === 'function'); }
+function heredocTag(text, base) { var tag = base, n = 0; while (text.split('\n').indexOf(tag) !== -1) tag = base + '_' + (++n); return tag; }
+function shQuote(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+function bashCommand(name, scope, md) {
+  var dir = scope === 'user' ? '"$HOME/.claude/agents"' : (scope === 'plugin' ? 'agents' : '.claude/agents');
+  var file = dir.replace(/"$/, '') + '/' + name + '.md' + (scope === 'user' ? '"' : '');
+  var tag = heredocTag(md, 'AGENT_EOF');
+  var body = md.replace(/\n$/, '');
+  return 'if [ -e ' + file + ' ]; then\n  echo "Ya existe ' + file.replace(/"/g, '') + ': no lo pisé."\nelse\n  mkdir -p ' + dir + ' && cat > ' + file + " <<'" + tag + "'\n" + body + '\n' + tag + '\n  echo "Creado: $(cd ' + dir + ' && pwd)/' + name + '.md"\nfi\n';
+}
+function psCommand(name, scope, md) {
+  var dir = scope === 'user' ? "Join-Path $HOME '.claude\\agents'" : (scope === 'plugin' ? "'agents'" : "'.claude\\agents'");
+  var body = md.replace(/\n$/, '').split('\n').map(function (l) { return /^'@/.test(l) ? ' ' + l : l; }).join('\n');
+  return '$d = ' + dir + '\n$f = Join-Path $d \'' + name + '.md\'\nif (Test-Path $f) { "Ya existe ${f}: no lo pisé." } else {\n  New-Item -ItemType Directory -Force -Path $d | Out-Null\n  $c = @\'\n' + body + "\n'@\n  [IO.File]::WriteAllText((Join-Path (Resolve-Path $d) '" + name + ".md'), $c + \"`n\")\n  \"Creado: $(Resolve-Path $f)\"\n}\n";
+}
+async function saveToFolder(name, scope, md, out, overwrite) {
+  out.textContent = '';
+  try {
+    var root = await window.showDirectoryPicker({ id: 'agent-builder-' + scope, mode: 'readwrite' });
+    var dir = root, trail;
+    if (root.name === 'agents') trail = root.name;
+    else if (root.name === '.claude') { dir = await root.getDirectoryHandle('agents', { create: true }); trail = '.claude/agents'; }
+    else { dir = await (await root.getDirectoryHandle('.claude', { create: true })).getDirectoryHandle('agents', { create: true }); trail = root.name + '/.claude/agents'; }
+    var exists = false;
+    try { await dir.getFileHandle(name + '.md'); exists = true; } catch (e) { exists = false; }
+    if (exists && !overwrite) {
+      out.append(h('p', { class: 'help', style: 'color:var(--err)' }, 'Ya hay un ' + name + '.md en ' + trail + '. No lo toqué.'),
+        h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: function () { saveToFolder(name, scope, md, out, true); } }, 'Elegir de nuevo y reemplazarlo')));
+      return;
+    }
+    var fh = await dir.getFileHandle(name + '.md', { create: true });
+    var w = await fh.createWritable(); await w.write(md); await w.close();
+    lastCreated = trail + '/' + name + '.md';
+    toast('Agente creado en ' + lastCreated);
+    openCreate();
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    out.append(h('p', { class: 'help', style: 'color:var(--err)' }, 'El navegador no dejó escribir en esa carpeta (' + (e && e.name || 'error') + '). Usá el comando de la terminal.'));
+  }
+}
+function openCreate() {
+  var fm = toFrontmatter(st), name = fm.name || '', scope = st.scope;
+  var path = S.agentPath(name, scope);
+  var body = $('#create-body'); body.textContent = '';
+  var errs = diags.filter(function (d) { return d.level === 'error'; });
+  body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, S.SCOPE_PLAIN[scope].label + ' · se guarda en'), h('code', null, path),
+    h('button', { class: 'btn small', type: 'button', onclick: function () { copyText(path, 'Ruta copiada'); } }, 'Copiar ruta')));
+  if (lastCreated && lastCreated.split('/').pop() === name + '.md') {
+    body.append(h('div', { class: 'cr-done' }, h('p', null, h('strong', null, 'Listo: '), 'quedó en ', h('code', null, lastCreated)),
+      h('p', { class: 'help' }, 'Para probarlo abrí Claude Code en ese proyecto y escribí /agents, o pedile "usá el agente ' + name + ' para…". También: claude --agent ' + name)));
+  }
+  if (errs.length || !name) {
+    body.append(h('div', { class: 'cr-errs' }, h('p', null, 'Antes de crearlo hay que corregir ' + (errs.length || 1) + (errs.length > 1 ? ' errores' : ' error')),
+      h('ul', null, (errs.length ? errs : [{ message: 'Falta el nombre del agente.' }]).map(function (d) { return h('li', null, (d.field ? d.field + ': ' : '') + d.message); })),
+      h('button', { class: 'btn small', type: 'button', onclick: function () { $('#create-dlg').close(); $('#tab-check').click(); if (errs[0] && errs[0].field) focusField(errs[0].field); } }, 'Ir a corregir')));
+    $('#create-dlg').showModal(); return;
+  }
+  if (scope === 'cli') {
+    var cmd = 'claude --agents ' + shQuote(JSON.stringify(S.toCliJson({ frontmatter: fm, body: fullBody() })));
+    body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Arrancá la sesión con este comando'),
+      h('p', { class: 'help' }, 'Este destino no guarda archivo: el agente vive mientras dure esa sesión de Claude Code.'),
+      h('pre', { class: 'code' }, cmd), h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(cmd, 'Comando copiado'); } }, 'Copiar comando')));
+    $('#create-dlg').showModal(); return;
+  }
+  // 0. Como plugin (Cowork y Claude Code)
+  (function () {
+    var pName = h('input', { type: 'text', id: 'cr-plugin-name', value: name, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'cr-plugin-msg' });
+    var pAuthor = h('input', { type: 'text', id: 'cr-plugin-author', value: st.pluginAuthor || '', placeholder: 'Opcional: tu nombre o el de tu empresa', autocomplete: 'off' });
+    var pCmd = h('input', { type: 'checkbox', id: 'cr-plugin-cmd', checked: st.pluginCommand !== false });
+    var msg = h('p', { class: 'help', id: 'cr-plugin-msg' });
+    var dl = h('button', { class: 'btn small primary', type: 'button' }, 'Descargar plugin (.zip)');
+    function build() {
+      var pn = pName.value.trim(); st.pluginAuthor = pAuthor.value.trim(); st.pluginCommand = pCmd.checked; persist();
+      return S.pluginFiles({ frontmatter: toFrontmatter(st), body: fullBody() }, { pluginName: pn, author: st.pluginAuthor ? { name: st.pluginAuthor } : null, command: pCmd.checked });
+    }
+    function check() {
+      var r = build();
+      msg.style.color = r.issues.length ? 'var(--err)' : '';
+      msg.textContent = r.issues.length ? r.issues.join(' ') : 'Se va a llamar ' + r.agentRef + '.' + (pCmd.checked ? ' Para usarlo como asistente principal: ' + r.commandRef : '');
+      dl.disabled = !!r.issues.length;
+    }
+    [pName, pAuthor].forEach(function (i) { i.addEventListener('input', check); });
+    pCmd.addEventListener('change', check);
+    dl.addEventListener('click', function () {
+      var r = build(); if (r.issues.length) { check(); return; }
+      saveBinary(JSON.parse(r.files['.claude-plugin/plugin.json']).name + '.zip', S.zipFiles(r.files));
+    });
+    var dropped = S.PLUGIN_IGNORED.filter(function (k) { return fm[k] !== undefined; });
+    body.append(h('div', { class: 'cr-way cr-plugin' }, h('h4', null, 'Guardarlo como plugin (Cowork y Claude Code)'),
+      h('p', { class: 'help' }, 'Un paquete listo para instalar. En Cowork: Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip. Trae un instructivo (README) adentro.'),
+      h('div', { class: 'cr-grid' },
+        h('label', { for: 'cr-plugin-name' }, 'Nombre del plugin'), pName,
+        h('label', { for: 'cr-plugin-author' }, 'Autor'), pAuthor),
+      h('label', { class: 'switch-row', for: 'cr-plugin-cmd' }, pCmd, h('span', null, 'Incluir el comando para usarlo como asistente principal')),
+      h('p', { class: 'help' }, 'Con el comando, escribís /<plugin>:principal y la conversación pasa a trabajar como este agente (sirve en Cowork y en Claude Code). Ojo: en ese modo sus límites de herramientas son instrucciones, no un bloqueo. Para que en Claude Code sea siempre el principal con sus límites reales: claude --agent <plugin>:' + (name || 'agente') + '.'),
+      dropped.length ? h('p', { class: 'help', style: 'color:var(--warn)' }, 'Dentro de un plugin no se aplican y se sacan: ' + dropped.join(', ') + '. Los conectores se activan desde la pestaña Conectores del plugin o de tu cuenta.') : null,
+      msg, h('div', { class: 'row-actions' }, dl)));
+    check();
+  })();
+  var where = scope === 'user' ? 'en cualquier carpeta (va a tu usuario)' : (scope === 'plugin' ? 'parado en la carpeta raíz del plugin' : 'parado en la carpeta raíz del proyecto');
+  // 1. Carpeta directa (solo navegadores que lo permiten, fuera del visor de Claude)
+  if (scope !== 'managed' && !inViewerNow() && typeof window.showDirectoryPicker === 'function') {
+    var out = h('div');
+    body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Guardarlo directo en la carpeta'),
+      h('p', { class: 'help' }, scope === 'user' ? 'Elegí tu carpeta de usuario o directamente la carpeta .claude. Creo .claude/agents si no existe.' : 'Elegí la carpeta raíz del ' + (scope === 'plugin' ? 'plugin' : 'proyecto') + '. Creo .claude/agents si no existe y no piso nada sin avisar.'),
+      h('button', { class: 'btn small primary', type: 'button', onclick: function () { saveToFolder(name, scope, lastMd, out, false); } }, 'Elegir carpeta y crear'), out));
+  }
+  // 2. Terminal
+  if (scope !== 'managed') {
+    var shells = { bash: bashCommand(name, scope, lastMd), ps: psCommand(name, scope, lastMd) };
+    var isWin = /Win/i.test(navigator.platform || navigator.userAgent || '');
+    var cur = isWin ? 'ps' : 'bash';
+    var pre = h('pre', { class: 'code' }, shells[cur]);
+    var seg = h('div', { class: 'cr-seg' });
+    [['bash', 'Mac / Linux'], ['ps', 'Windows (PowerShell)']].forEach(function (o) {
+      seg.append(h('button', { class: 'btn small', type: 'button', 'aria-pressed': String(o[0] === cur), onclick: function (ev) {
+        cur = o[0]; pre.textContent = shells[cur];
+        seg.querySelectorAll('.btn').forEach(function (b) { b.setAttribute('aria-pressed', String(b === ev.currentTarget)); });
+      } }, o[1]));
+    });
+    body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Crearlo con la terminal'),
+      h('p', { class: 'help' }, 'Pegalo en la terminal ' + where + '. Crea la carpeta, escribe el archivo, te muestra la ruta final y si ya existe no lo pisa.'),
+      seg, pre, h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(shells[cur], 'Comando copiado: pegalo en la terminal'); } }, 'Copiar comando')));
+  }
+  // 3. Claude
+  body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo cree Claude'),
+    h('p', { class: 'help' }, scope === 'managed' ? 'Los agentes de toda la organización los instala TI en la carpeta de configuración administrada. Pasale esto a quien la maneja, o pedíselo a Claude.' : 'Pegalo en Claude Code (o en un chat con tu carpeta conectada): lo guarda en esa ruta, te avisa si ya existe y lo valida.'),
+    h('div', { class: 'row-actions' },
+      h('button', { class: 'btn small', type: 'button', onclick: function () { $('#btn-copy-claude').click(); } }, 'Copiar para Claude'),
+      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(fileName(), lastMd, 'text/markdown'); } }, 'Descargar ' + name + '.md'))));
+  annotate(body);
+  $('#create-dlg').showModal();
+}
+
+/* ═════════════ Contale qué agente querés: texto o dictado → configuración completa ═════════════ */
+var nlCtrl = null, nlPrompt = '', nlDict = null, nlRec = null;
+function nlConnectorNames() { return inventory.map(function (m) { return m.name; }).filter(Boolean); }
+function nlApply(raw) {
+  var res = S.configFromDescription(raw, { connectors: nlConnectorNames() });
+  var next = fromFrontmatter(res.frontmatter, res.body);
+  next.scope = st.scope; next.sigOn = true;
+  loadState(next, 'Agente armado: ' + res.frontmatter.name);
+  var box = $('#nl-result'); box.textContent = '';
+  var sum = S.summarizeAccess(res.frontmatter);
+  box.append(h('h3', null, 'Listo: armé a ' + res.frontmatter.name + '. Revisá cada paso de abajo.'),
+    h('p', { class: 'help' }, 'Riesgo ' + sum.level + ' · ' + (sum.can.length ? 'puede: ' + sum.can.map(function (c) { return c.text; }).join('; ') : 'solo conversa y razona')));
+  if (res.questions.length) box.append(h('p', null, h('b', null, 'Para confirmar:')), h('ul', null, res.questions.map(function (q) { return h('li', { class: 'q' }, q); })));
+  if (res.assumptions.length) box.append(h('p', null, h('b', null, 'Supuse esto (cambialo si no va):')), h('ul', null, res.assumptions.map(function (a) { return h('li', null, a); })));
+  if (res.dropped.length) box.append(h('p', { class: 'help', style: 'color:var(--warn)' }, 'Dejé afuera: ' + res.dropped.join('; ') + '.'));
+  box.hidden = false;
+  annotate(box);
+  var first = document.querySelector('#form > .sec[data-sec=id]');
+  if (first) { first.open = true; }
+}
+function nlBusy(on) { $('#nl-go').disabled = on; $('#nl-stop').hidden = !on; }
+function nlRun() {
+  var text = $('#nl-text').value.trim();
+  if (text.length < 15) { $('#nl-msg').textContent = 'Contame un poco más: qué tiene que hacer y qué no.'; $('#nl-text').focus(); return; }
+  nlPrompt = S.describePrompt(text, { connectors: nlConnectorNames() });
+  var canAsk = !!(window.claude && typeof window.claude.use === 'function');
+  if (!canAsk) { $('#nl-fallback').hidden = false; $('#nl-msg').textContent = ''; return; }
+  nlBusy(true); $('#nl-fallback').hidden = true; $('#nl-msg').textContent = 'Claude está armando el agente… (puede tardar un minuto)';
+  nlCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+  window.claude.use('sample').then(function (sample) {
+    if (!sample) { $('#nl-fallback').hidden = false; $('#nl-msg').textContent = 'Claude no está disponible acá.'; return; }
+    var opts = { cache: false, modelTier: 'default' };
+    if (nlCtrl) opts.signal = nlCtrl.signal;
+    return sample.json(nlPrompt, opts).then(function (data) { nlApply(data); $('#nl-msg').textContent = ''; });
+  }).catch(function (err) {
+    var code = err && err.code;
+    if (code === 'cancelled') $('#nl-msg').textContent = 'Cancelado.';
+    else if (code === 'not_granted') { $('#nl-msg').textContent = 'No diste permiso para que la página le consulte a Claude.'; $('#nl-fallback').hidden = false; }
+    else if (code === 'rate_limited') $('#nl-msg').textContent = 'Hiciste muchos pedidos seguidos: probá en un rato.';
+    else if (code === 'invalid_json') $('#nl-msg').textContent = 'La respuesta vino incompleta. Probá de nuevo.';
+    else { $('#nl-msg').textContent = 'No se pudo armar el agente. Probá de nuevo o usá el chat de Claude.'; $('#nl-fallback').hidden = false; }
+  }).then(function () { nlBusy(false); nlCtrl = null; });
+}
+function nlAppend(t) {
+  var ta = $('#nl-text'); var v = ta.value;
+  if (!v.trim()) t = t.replace(/^\s+/, '');
+  ta.value = v + t; persistNl();
+}
+function persistNl() { try { localStorage.setItem('agent-builder-nl', $('#nl-text').value); } catch (e) { /* sin almacenamiento */ } }
+function nlMicState(on) { $('#nl-mic').setAttribute('aria-pressed', String(on)); $('#nl-mic-txt').textContent = on ? 'Terminar de dictar' : 'Dictar'; if (!on) $('#nl-live').hidden = true; }
+function nlInit() {
+  var ta = $('#nl-text');
+  try { ta.value = localStorage.getItem('agent-builder-nl') || ''; } catch (e) { /* sin almacenamiento */ }
+  ta.addEventListener('input', persistNl);
+  $('#nl-go').addEventListener('click', nlRun);
+  $('#nl-stop').addEventListener('click', function () { if (nlCtrl) nlCtrl.abort(); });
+  $('#nl-copy').addEventListener('click', function () { copyText(nlPrompt || S.describePrompt(ta.value, { connectors: nlConnectorNames() }), 'Pedido copiado: pegalo en el chat de Claude'); });
+  $('#nl-use').addEventListener('click', function () {
+    var raw = $('#nl-paste').value, data = null;
+    try { data = JSON.parse(raw); } catch (e) { var m = raw.match(/\{[\s\S]*\}/); if (m) { try { data = JSON.parse(m[0]); } catch (e2) { data = null; } } }
+    if (!data) { toast('No encontré un JSON válido en la respuesta.'); return; }
+    nlApply(data); $('#nl-fallback').hidden = true;
+  });
+  var mic = $('#nl-mic'), live = $('#nl-live');
+  // Dictado: en Claude usa la capacidad "dictation"; en el navegador, el reconocimiento de voz de Chrome si existe.
+  if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('dictation').then(function (d) {
+      if (!d) return;
+      nlDict = d; mic.hidden = false;
+      d.onPartial(function (e) { live.hidden = !e.text; live.textContent = e.text; });
+      d.onFinal(function (e) { nlAppend(e.text); live.hidden = true; });
+      d.onState(function (e) {
+        nlMicState(e.state !== 'idle');
+        if (e.state === 'idle' && (e.reason === 'not_granted' || e.reason === 'unavailable')) { mic.hidden = true; $('#nl-msg').textContent = 'El dictado no está disponible: escribilo.'; }
+      });
+    }, function () { /* sin dictado */ });
+  } else {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      mic.hidden = false;
+      nlRec = new SR(); nlRec.lang = 'es-AR'; nlRec.continuous = true; nlRec.interimResults = true;
+      nlRec.onresult = function (e) {
+        var interim = '';
+        for (var i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) nlAppend(' ' + e.results[i][0].transcript.trim()); else interim += e.results[i][0].transcript;
+        }
+        live.hidden = !interim; live.textContent = interim;
+      };
+      nlRec.onend = function () { nlMicState(false); };
+      nlRec.onerror = function (e) { nlMicState(false); if (e.error === 'not-allowed') { mic.hidden = true; $('#nl-msg').textContent = 'El navegador no dio permiso al micrófono: escribilo.'; } };
+    }
+  }
+  mic.addEventListener('click', function () {
+    if (nlDict) {
+      if (nlDict.active()) { nlDict.stop().catch(function () {}); return; }
+      nlDict.start().catch(function (err) {
+        var c = err && err.code;
+        if (c === 'not_granted' || c === 'unavailable') { mic.hidden = true; $('#nl-msg').textContent = 'El dictado no está disponible: escribilo.'; }
+        else if (c === 'dismissed' || c === 'stopped') { /* se puede volver a intentar */ }
+        else $('#nl-msg').textContent = 'No se pudo usar el micrófono. Probá de nuevo.';
+      });
+      return;
+    }
+    if (nlRec) {
+      if (mic.getAttribute('aria-pressed') === 'true') { nlRec.stop(); return; }
+      try { nlRec.start(); nlMicState(true); } catch (e) { nlMicState(false); }
+    }
+  });
+}
+function loadState(next, msg) {
+  undoSnapshot = JSON.stringify(st);
+  st = next; buildForm(); update();
+  if (msg) toast(msg, { label: 'Deshacer', fn: function () { st = Object.assign(emptyState(), JSON.parse(undoSnapshot)); buildForm(); update(); } });
+}
+
+/* ═════════════ Arranque ═════════════ */
+function init() {
+  buildHotspots();
+  loadInventory();
+
+  $('#btn-blank').addEventListener('click', function () { var next = blank(); next.scope = st.scope; loadState(next, 'Agente nuevo, con permisos mínimos'); });
+  $('#btn-copy').addEventListener('click', function () { copyText(lastMd, 'Archivo .md copiado'); });
+  $('#btn-create').addEventListener('click', openCreate);
+  $('#create-close').addEventListener('click', function () { $('#create-dlg').close(); });
+  $('#btn-download').addEventListener('click', function () { saveFile(fileName(), lastMd, 'text/markdown'); });
+  $('#btn-copy-json').addEventListener('click', function () { copyText(lastJson, 'JSON copiado'); });
+  $('#btn-copy-claude').addEventListener('click', function () {
+    copyText('Instalá este subagente en ' + S.agentPath(toFrontmatter(st).name, st.scope) + ' (si ya existe, mostrame las diferencias antes de pisarlo) y validalo con la skill agent-builder:\n\n```md\n' + lastMd + '```\n', 'Copiado: pegalo en el chat de Claude');
+  });
+  $('#btn-reroll').addEventListener('click', function () { st.seed += 1; update(); });
+  $('#btn-png').addEventListener('click', function () {
+    cv.toBlob(function (blob) {
+      if (!blob) { toast('No se pudo generar el PNG'); return; }
+      var name = (toFrontmatter(st).name || 'agente') + '.png';
+      var inViewer = !!(window.claude && typeof window.claude.use === 'function');
+      if (inViewer) {
+        window.claude.use('downloads').then(function (dl) {
+          if (!dl) { toast('Acá no se puede descargar el PNG.'); return; }
+          return dl.save({ filename: name, data: blob }).then(function () { toast('Guardado ' + name); }, function (e) { if (!e || e.code !== 'declined') toast('No se pudo guardar el PNG.'); });
+        });
+      } else {
+        var url = URL.createObjectURL(blob); var a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+      }
+    }, 'image/png');
+  });
+
+  // pestañas
+  var tabs = ['sum', 'md', 'check', 'json'];
+  tabs.forEach(function (t) {
+    $('#tab-' + t).addEventListener('click', function () {
+      tabs.forEach(function (o) { $('#tab-' + o).setAttribute('aria-selected', String(o === t)); $('#panel-' + o).hidden = o !== t; });
+    });
+  });
+
+  // importar un agente
+  var dlg = $('#import-dlg');
+  $('#btn-import').addEventListener('click', function () { $('#import-error').hidden = true; $('#import-text').value = ''; dlg.showModal(); });
+  $('#import-cancel').addEventListener('click', function () { dlg.close(); });
+  $('#import-file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    var r = new FileReader(); r.onload = function () { $('#import-text').value = String(r.result); }; r.readAsText(f);
+  });
+  $('#import-ok').addEventListener('click', function () {
+    var parsed = S.parseAgentFile($('#import-text').value);
+    var err = $('#import-error');
+    if (!parsed.frontmatter) { err.textContent = parsed.issues.map(function (i) { return i.message; }).join(' '); err.hidden = false; return; }
+    var next = fromFrontmatter(parsed.frontmatter, parsed.body); next.scope = st.scope;
+    dlg.close(); loadState(next, 'Agente importado');
+  });
+
+  // traer conectores MCP (solo nombres)
+  var mdlg = $('#mcp-dlg');
+  function report(n) {
+    if (n < 0) return false;
+    toast(n === 0 ? 'Esos conectores ya estaban en tu lista' : 'Sumé ' + n + (n === 1 ? ' conector' : ' conectores') + ' a tu lista');
+    return true;
+  }
+  $('#mcp-cancel').addEventListener('click', function () { mdlg.close(); });
+  $('#mcp-ok').addEventListener('click', function () {
+    var n = importInventory($('#mcp-text').value);
+    if (n < 0) { var err = $('#mcp-error'); err.textContent = 'No encontré ningún conector en ese texto. Probá pegando el resultado de "claude mcp list" o el contenido de un .mcp.json.'; err.hidden = false; return; }
+    mdlg.close(); report(n);
+  });
+  $('#mcp-file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('Ese archivo es demasiado grande para leerlo acá.'); return; }
+    var r = new FileReader();
+    r.onload = function () { if (!report(importInventory(String(r.result)))) toast('No encontré conectores en ese archivo.'); };
+    r.readAsText(f);
+  });
+
+  // estado inicial: agente pedido por la skill > borrador guardado > agente nuevo con permisos mínimos
+  var restored = null, fromFile = null;
+  var ael = document.getElementById('agent-initial');
+  if (ael) {
+    try {
+      var pa = S.parseAgentFile(JSON.parse(ael.textContent));
+      if (pa.frontmatter) fromFile = fromFrontmatter(pa.frontmatter, pa.body);
+    } catch (e) { fromFile = null; }
+  }
+  try { var raw = localStorage.getItem(STORE_KEY); if (raw) restored = Object.assign(emptyState(), JSON.parse(raw)); } catch (e) { restored = null; }
+  if (fromFile) { fromFile.scope = restored ? restored.scope : 'project'; st = fromFile; }
+  else st = restored || blank();
+  buildForm(); refresh(); blinkLoop();
+  glInit();
+  nlInit();
+  if (fromFile) toast('Agente cargado desde el archivo');
+  else if (!restored) setCaption(null);
+}
+init();
+})();
+</script>
+</body>
+</html>

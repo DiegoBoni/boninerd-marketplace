@@ -1,0 +1,744 @@
+'use strict';
+/*
+ * Tests de la skill agent-builder. Sin dependencias: `node --test` desde la raíz de la skill.
+ * Las reglas del validador se verifican por `code` (los mensajes están en español y pueden cambiar).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const Spec = require(path.join(ROOT, 'scripts', 'agent-spec.js'));
+const Build = require(path.join(ROOT, 'scripts', 'build-studio.js'));
+const VALIDATE = path.join(ROOT, 'scripts', 'validate-agent.js');
+const BUILD = path.join(ROOT, 'scripts', 'build-studio.js');
+
+const DESC = 'Revisa código recién modificado en busca de bugs y riesgos de seguridad. Use proactively after writing code.';
+const BODY = [
+  'Sos un revisor de código senior. Tu único trabajo es encontrar problemas reales en el cambio actual.',
+  '',
+  'Cuando te invoquen:',
+  '1. Corré git diff para ver qué cambió.',
+  '2. Leé los archivos tocados con su contexto.',
+  '3. Verificá cada hallazgo contra el código antes de reportarlo.',
+  '',
+  'Devolvé los hallazgos por prioridad con archivo:línea. Si no hay nada que reportar, decilo. No modifiques archivos.',
+].join('\n');
+
+function codes(frontmatter, opts, body) {
+  const list = Spec.validate({ frontmatter: frontmatter, body: body === undefined ? BODY : body }, opts || {});
+  return list.map(function (d) { return d.code; });
+}
+function base(extra) { return Object.assign({ name: 'rev', description: DESC }, extra || {}); }
+
+function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'agent-builder-')); }
+function run(script, args) {
+  const r = spawnSync(process.execPath, [script].concat(args), { encoding: 'utf8' });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+
+// ───────────────────────── Spec: campos ─────────────────────────
+test('el spec define exactamente los 19 campos del frontmatter, en el orden canónico', () => {
+  assert.equal(Spec.FIELDS.length, 19);
+  assert.deepEqual(Spec.FIELDS.map((f) => f.key), Spec.FIELD_ORDER);
+  assert.deepEqual(Spec.FIELDS.filter((f) => f.required).map((f) => f.key), ['name', 'description']);
+  Spec.FIELDS.forEach((f) => {
+    assert.ok(f.summary && f.whenOmitted, 'el campo ' + f.key + ' documenta qué hace y qué pasa si se omite');
+  });
+});
+
+// ───────────────────────── YAML ─────────────────────────
+test('parseYaml: escalares, listas, flow, comillas, block scalars y comentarios', () => {
+  const y = Spec.parseYaml(
+    ['a: 1', 'b: |', '  x', '  y', 'c: >-', '  p', '  q', 'd: [1, "two", three]', 'e: {k: v}', 'f: "q # no es comentario" # sí es comentario', 'g: true', 'h: null'].join('\n') + '\n'
+  );
+  assert.deepEqual(y.value, { a: 1, b: 'x\ny\n', c: 'p q', d: [1, 'two', 'three'], e: { k: 'v' }, f: 'q # no es comentario', g: true, h: null });
+  assert.deepEqual(y.dupKeys, []);
+});
+
+test('parseYaml: listas de mapas anidadas (hooks / mcpServers)', () => {
+  const y = Spec.parseYaml(
+    ['hooks:', '  PreToolUse:', '    - matcher: Bash', '      hooks:', '        - type: command', '          command: ./check.sh'].join('\n') + '\n'
+  );
+  assert.deepEqual(y.value, { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './check.sh' }] }] } });
+});
+
+test('parseYaml: detecta claves duplicadas', () => {
+  const y = Spec.parseYaml('name: a\nname: b\n');
+  assert.deepEqual(y.dupKeys, ['name']);
+});
+
+test('parseAgentFile: separa frontmatter y cuerpo, y reporta archivos rotos', () => {
+  const ok = Spec.parseAgentFile('---\nname: x\ndescription: y\n---\n\nHola mundo\n');
+  assert.deepEqual(ok.frontmatter, { name: 'x', description: 'y' });
+  assert.equal(ok.body.trim(), 'Hola mundo');
+
+  const sinFm = Spec.parseAgentFile('Solo texto\n');
+  assert.equal(sinFm.frontmatter, null);
+  assert.ok(sinFm.issues.some((i) => i.code === 'no-frontmatter'));
+
+  const sinCierre = Spec.parseAgentFile('---\nname: x\ndescription: y\n\nHola\n');
+  assert.ok(sinCierre.issues.some((i) => i.code === 'frontmatter-unclosed'));
+
+  const crlf = Spec.parseAgentFile('---\r\nname: x\r\ndescription: y\r\n---\r\n\r\nHola\r\n');
+  assert.deepEqual(crlf.frontmatter, { name: 'x', description: 'y' });
+});
+
+test('emitAgentFile → parseAgentFile es un roundtrip sin pérdidas para todos los presets', () => {
+  Spec.PRESETS.forEach((preset) => {
+    const text = Spec.emitAgentFile({ frontmatter: preset.frontmatter, body: preset.body });
+    const back = Spec.parseAgentFile(text);
+    assert.deepEqual(back.frontmatter, preset.frontmatter, 'roundtrip del preset ' + preset.id);
+    assert.equal(back.body.trim(), preset.body.trim(), 'cuerpo del preset ' + preset.id);
+  });
+});
+
+test('emitFrontmatter respeta el orden canónico aunque el objeto venga desordenado', () => {
+  const out = Spec.emitFrontmatter({ color: 'red', model: 'haiku', description: 'd', name: 'n' });
+  const keys = out.split('\n').map((l) => l.split(':')[0]);
+  assert.deepEqual(keys, ['name', 'description', 'model', 'color']);
+});
+
+test('emitFrontmatter: strings con caracteres especiales sobreviven al roundtrip', () => {
+  const tricky = {
+    name: 'tricky',
+    description: 'Con "comillas", dos puntos: y # numeral, más ¡acentos! y emoji 🙂',
+    initialPrompt: 'Primera línea\nSegunda línea',
+  };
+  const back = Spec.parseAgentFile(Spec.emitAgentFile({ frontmatter: tricky, body: BODY }));
+  assert.deepEqual(back.frontmatter, tricky);
+});
+
+// ───────────────────────── Validador ─────────────────────────
+test('un agente razonable no tiene errores ni advertencias', () => {
+  const list = Spec.validate({ frontmatter: base({ tools: 'Read, Grep, Glob', model: 'sonnet', color: 'blue' }), body: BODY }, {});
+  assert.deepEqual(list.filter((d) => d.level !== 'info'), []);
+});
+
+test('todos los presets validan sin errores ni advertencias', () => {
+  Spec.PRESETS.forEach((preset) => {
+    const bad = Spec.validate(preset, {}).filter((d) => d.level !== 'info');
+    assert.deepEqual(bad, [], 'preset ' + preset.id);
+  });
+});
+
+const RULES = [
+  // [descripción, frontmatter, opts, body, código esperado, nivel]
+  ['name faltante', { description: DESC }, {}, undefined, 'name-missing', 'error'],
+  ['name con ":"', { name: 'a:b', description: DESC }, {}, undefined, 'name-colon', 'error'],
+  ['name empieza con "-"', { name: '-a', description: DESC }, {}, undefined, 'name-dash', 'error'],
+  ['description faltante', { name: 'x' }, {}, undefined, 'description-missing', 'error'],
+  ['description muy corta', { name: 'x', description: 'hola' }, {}, undefined, 'description-short', 'warn'],
+  ['description sin disparador', { name: 'x', description: 'hola' }, {}, undefined, 'description-no-trigger', 'info'],
+  ['tools vacío', base({ tools: '' }), {}, undefined, 'tools-empty', 'error'],
+  ['tools omitido hereda todo', base(), {}, undefined, 'tools-inherit-all', 'info'],
+  ['tool desconocida', base({ tools: 'Read, Frobnicate' }), {}, undefined, 'tool-unknown', 'warn'],
+  ['tool que siempre se quita', base({ tools: 'Read, AskUserQuestion' }), {}, undefined, 'tool-stripped', 'warn'],
+  ['Bash puede escribir', base({ tools: 'Read, Bash' }), {}, undefined, 'bash-can-write', 'info'],
+  ['tools y disallowedTools se pisan', base({ tools: 'Read, Edit', disallowedTools: 'Edit' }), {}, undefined, 'tool-conflict', 'warn'],
+  ['Agent(...) como allowlist', base({ tools: 'Agent(a, b), Read' }), {}, undefined, 'tool-agent-allowlist', 'info'],
+  ['specifier en disallowedTools', base({ disallowedTools: 'Bash(git push *)' }), {}, undefined, 'disallowed-specifier', 'warn'],
+  ['modelo desconocido', base({ model: 'gpt4' }), {}, undefined, 'model-unknown', 'warn'],
+  ['permissionMode inválido', base({ permissionMode: 'yolo' }), {}, undefined, 'permission-invalid', 'error'],
+  ['bypassPermissions', base({ permissionMode: 'bypassPermissions' }), {}, undefined, 'permission-bypass', 'warn'],
+  ['plan con herramientas de escritura', base({ permissionMode: 'plan', tools: 'Read, Write' }), {}, undefined, 'plan-with-write', 'info'],
+  ['maxTurns inválido', base({ maxTurns: 0 }), {}, undefined, 'maxturns-invalid', 'error'],
+  ['autoCompactWindow menor a 100000', base({ autoCompactWindow: 5000 }), {}, undefined, 'compact-invalid', 'error'],
+  ['skills no es lista', base({ skills: 'a' }), {}, undefined, 'skills-not-list', 'warn'],
+  ['mcpServers con type inválido', base({ mcpServers: [{ x: { type: 'carrier' } }] }), {}, undefined, 'mcp-type', 'error'],
+  ['hook con evento desconocido', base({ hooks: { OnBoot: [] } }), {}, undefined, 'hook-event', 'warn'],
+  ['memory inválido', base({ memory: 'global' }), {}, undefined, 'memory-invalid', 'error'],
+  ['memory suma herramientas de escritura', base({ memory: 'project', tools: 'Read, Grep' }), {}, undefined, 'memory-tools', 'info'],
+  ['effort inválido', base({ effort: 'ultra' }), {}, undefined, 'effort-invalid', 'error'],
+  ['isolation inválido', base({ isolation: 'docker' }), {}, undefined, 'isolation-invalid', 'error'],
+  ['color inválido', base({ color: 'magenta' }), {}, undefined, 'color-invalid', 'error'],
+  ['campo desconocido (typo)', base({ tool: 'Read' }), {}, undefined, 'unknown-field', 'warn'],
+  ['cacheTtl fuera de experimental', base({ cacheTtl: '1h' }), {}, undefined, 'cachettl-root', 'warn'],
+  ['hooks en un plugin', base({ hooks: { PreToolUse: [] } }), { scope: 'plugin' }, undefined, 'ignored-in-plugin', 'warn'],
+  ['color en --agents', base({ color: 'red' }), { scope: 'cli' }, undefined, 'ignored-in-cli', 'info'],
+  ['conector declarado pero no permitido en tools', base({ tools: 'Read', mcpServers: ['github'] }), {}, undefined, 'mcp-not-allowed', 'info'],
+  ['cuerpo vacío', base(), {}, '', 'body-empty', 'warn'],
+  ['cuerpo muy corto', base(), {}, 'hola', 'body-short', 'info'],
+];
+
+RULES.forEach((rule) => {
+  test('validador: ' + rule[0] + ' → ' + rule[4], () => {
+    const list = Spec.validate({ frontmatter: rule[1], body: rule[3] === undefined ? BODY : rule[3] }, rule[2]);
+    const hit = list.find((d) => d.code === rule[4]);
+    assert.ok(hit, 'se esperaba el código ' + rule[4] + ' pero salió: ' + list.map((d) => d.code).join(', '));
+    assert.equal(hit.level, rule[5]);
+  });
+});
+
+test('unknown-field sugiere el campo correcto ("¿quisiste decir…?")', () => {
+  const d = Spec.validate({ frontmatter: base({ tool: 'Read' }), body: BODY }, {}).find((x) => x.code === 'unknown-field');
+  assert.match(d.message, /tools/);
+  assert.equal(d.field, 'tool');
+  assert.equal(Spec.suggest('tool', ['tools', 'name']), 'tools');
+  assert.equal(Spec.suggest('zzzzzz', ['tools', 'name']), null);
+});
+
+test('validateAgentFile: errores de estructura salen como diagnósticos', () => {
+  const sinFm = Spec.validateAgentFile('hola', {});
+  assert.ok(sinFm.diagnostics.some((d) => d.code === 'no-frontmatter' && d.level === 'error'));
+  const rota = Spec.validateAgentFile('---\nname: [oops\n---\ncuerpo\n', {});
+  assert.ok(rota.diagnostics.some((d) => d.level === 'error'));
+  const dup = Spec.validateAgentFile('---\nname: a\nname: b\ndescription: ' + DESC + '\n---\n' + BODY + '\n', {});
+  assert.ok(dup.diagnostics.some((d) => d.code === 'duplicate-key'));
+});
+
+test('sortDiagnostics ordena error → warn → info', () => {
+  const sorted = Spec.sortDiagnostics([
+    { level: 'info', code: 'a' },
+    { level: 'error', code: 'b' },
+    { level: 'warn', code: 'c' },
+  ]);
+  assert.deepEqual(sorted.map((d) => d.level), ['error', 'warn', 'info']);
+});
+
+// ───────────────────────── Otras salidas ─────────────────────────
+test('toolBase / parseToolList', () => {
+  assert.equal(Spec.toolBase('Agent(a, b)'), 'Agent');
+  assert.equal(Spec.toolBase('Bash(git *)'), 'Bash');
+  assert.deepEqual(Spec.parseToolList('Read, Grep, Agent(a, b)'), ['Read', 'Grep', 'Agent(a, b)']);
+  assert.deepEqual(Spec.parseToolList(['Read', 'Grep']), ['Read', 'Grep']);
+});
+
+test('toCliJson: no incluye color ni experimental (--agents los ignora)', () => {
+  const full = Spec.PRESETS.find((p) => p.id === 'full-example');
+  const json = Spec.toCliJson(full);
+  const def = json['release-guardian'];
+  assert.ok(def, 'la clave es el name del agente');
+  assert.equal(def.color, undefined);
+  assert.equal(def.experimental, undefined);
+  assert.equal(def.model, 'sonnet');
+  assert.ok(Array.isArray(def.tools));
+});
+
+test('agentPath devuelve la ruta según el scope', () => {
+  assert.equal(Spec.agentPath('x', 'project'), '.claude/agents/x.md');
+  assert.equal(Spec.agentPath('x', 'user'), '~/.claude/agents/x.md');
+  assert.match(Spec.agentPath('x', 'plugin'), /agents\/x\.md$/);
+  assert.match(Spec.agentPath('x', 'cli'), /--agents/);
+});
+
+test('faceModel: slots on / inherit / off y determinismo', () => {
+  const inherit = Spec.faceModel({ name: 'x', description: 'd' });
+  assert.equal(inherit.slots.read, 'inherit');
+  assert.equal(inherit.slots.shell, 'inherit');
+
+  const ro = Spec.faceModel({ name: 'x', description: 'd', tools: 'Read, Grep' });
+  assert.equal(ro.slots.read, 'on');
+  assert.equal(ro.slots.write, 'off');
+  assert.equal(ro.slots.shell, 'off');
+
+  const withMemory = Spec.faceModel({ name: 'x', description: 'd', tools: 'Read', memory: 'user' });
+  assert.equal(withMemory.slots.memory, 'on');
+  assert.equal(withMemory.slots.write, 'on', 'memory suma Read/Write/Edit');
+
+  assert.deepEqual(Spec.faceModel(Spec.PRESETS[0].frontmatter), Spec.faceModel(Spec.PRESETS[0].frontmatter));
+  Spec.SLOT_ORDER.forEach((slot) => assert.ok(slot in inherit.slots, 'slot ' + slot));
+});
+
+// ───────────────────────── Plantillas y documentación ─────────────────────────
+test('templates/agent-full.md: valida sin errores y coincide con el preset full-example', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'templates', 'agent-full.md'), 'utf8');
+  const result = Spec.validateAgentFile(text, {});
+  assert.deepEqual(result.diagnostics.filter((d) => d.level !== 'info'), []);
+  const fm = result.parsed.frontmatter;
+  assert.deepEqual(Object.keys(fm).sort(), Spec.FIELD_ORDER.slice().sort(), 'la plantilla trae los 19 campos');
+  assert.deepEqual(fm, Spec.PRESETS.find((p) => p.id === 'full-example').frontmatter);
+});
+
+test('templates/agent-minimal.md: valida sin errores ni advertencias', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'templates', 'agent-minimal.md'), 'utf8');
+  const result = Spec.validateAgentFile(text, {});
+  assert.deepEqual(result.diagnostics.filter((d) => d.level !== 'info'), []);
+});
+
+test('SKILL.md: frontmatter válido de skill y las rutas que menciona existen', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'SKILL.md'), 'utf8');
+  const parsed = Spec.parseAgentFile(text);
+  assert.equal(parsed.frontmatter.name, 'agent-builder');
+  assert.ok(parsed.frontmatter.description.length > 80 && parsed.frontmatter.description.length < 1024);
+  [
+    'scripts/agent-spec.js',
+    'scripts/validate-agent.js',
+    'scripts/build-studio.js',
+    'scripts/list-mcp.js',
+    'scripts/open-studio.js',
+    'studio/studio.src.html',
+    'studio/agent-studio.html',
+    'templates/agent-full.md',
+    'templates/agent-minimal.md',
+    'reference/frontmatter.md',
+    'reference/prompt-guide.md',
+    'tests/agent-builder.test.js',
+  ].forEach((rel) => {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), 'falta ' + rel);
+    assert.ok(text.indexOf(rel) !== -1, 'SKILL.md no menciona ' + rel);
+  });
+});
+
+test('reference/frontmatter.md documenta cada uno de los 19 campos', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'reference', 'frontmatter.md'), 'utf8');
+  Spec.FIELD_ORDER.forEach((key) => {
+    const needle = key === 'experimental' ? 'experimental.cacheTtl' : '`' + key + '`';
+    assert.ok(text.indexOf(needle) !== -1, 'reference/frontmatter.md no menciona ' + key);
+  });
+});
+
+// ───────────────────────── CLI ─────────────────────────
+test('CLI: plantillas → exit 0', () => {
+  assert.equal(run(VALIDATE, [path.join(ROOT, 'templates', 'agent-full.md')]).status, 0);
+  assert.equal(run(VALIDATE, [path.join(ROOT, 'templates', 'agent-minimal.md')]).status, 0);
+});
+
+test('CLI: agente con errores → exit 1; --json es parseable', () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'roto.md');
+  fs.writeFileSync(file, '---\nname: roto\ndescription: ' + DESC + '\ncolor: magenta\n---\n' + BODY + '\n');
+  const r = run(VALIDATE, [file]);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /color-invalid/);
+  const j = run(VALIDATE, [file, '--json']);
+  assert.equal(j.status, 1);
+  const parsed = JSON.parse(j.out);
+  assert.equal(parsed.summary.errors, 1);
+  assert.equal(parsed.files[0].name, 'roto');
+});
+
+test('CLI: --strict convierte warnings en exit 1', () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'warn.md');
+  fs.writeFileSync(file, '---\nname: warn\ndescription: ' + DESC + '\ntools: Read, Frobnicate\n---\n' + BODY + '\n');
+  assert.equal(run(VALIDATE, [file]).status, 0);
+  assert.equal(run(VALIDATE, [file, '--strict']).status, 1);
+});
+
+test('CLI: --scope plugin avisa de campos ignorados', () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'p.md');
+  fs.writeFileSync(file, '---\nname: p\ndescription: ' + DESC + '\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: ./x.sh\n---\n' + BODY + '\n');
+  assert.match(run(VALIDATE, [file, '--scope', 'plugin']).out, /ignored-in-plugin/);
+});
+
+test('CLI: carpeta → saltea .md sin name (documentación) y avisa nombres duplicados', () => {
+  const dir = tmpDir();
+  const mk = (n, name) => fs.writeFileSync(path.join(dir, n), '---\nname: ' + name + '\ndescription: ' + DESC + '\n---\n' + BODY + '\n');
+  mk('a.md', 'igual');
+  mk('b.md', 'igual');
+  fs.writeFileSync(path.join(dir, 'README.md'), '# Solo documentación\n');
+  const j = JSON.parse(run(VALIDATE, [dir, '--json']).out);
+  assert.equal(j.summary.agents, 2);
+  const readme = j.files.find((f) => /README\.md$/.test(f.file));
+  assert.equal(readme.skipped, true);
+  assert.ok(j.files.some((f) => f.diagnostics.some((d) => d.code === 'name-duplicate')));
+});
+
+test('CLI: --card imprime la ficha de aprobación de un agente', () => {
+  const r = run(VALIDATE, [path.join(ROOT, 'templates', 'agent-full.md'), '--card', '--scope', 'user']);
+  assert.equal(r.status, 0, r.err);
+  assert.ok(/^# Ficha de seguridad: release-guardian/.test(r.out));
+  assert.ok(r.out.indexOf('~/.claude/agents/release-guardian.md') !== -1 && r.out.indexOf('## Controles') !== -1);
+  assert.equal(run(VALIDATE, [ROOT + '/templates', '--card']).status, 2, 'una carpeta no admite --card');
+});
+
+test('CLI: uso incorrecto → exit 2', () => {
+  assert.equal(run(VALIDATE, []).status, 2);
+  assert.equal(run(VALIDATE, ['no-existe.md']).status, 2);
+  assert.equal(run(VALIDATE, [path.join(ROOT, 'templates', 'agent-minimal.md'), '--scope', 'nope']).status, 2);
+});
+
+// ───────────────────────── Empresas, lenguaje simple y conectores ─────────────────────────
+const SECRET_INPUTS = {
+  json: JSON.stringify({ mcpServers: {
+    remoto: { type: 'http', url: 'https://api.ejemplo.com/mcp?key=SECRETO-URL', headers: { Authorization: 'Bearer SECRETO-HDR' } },
+    local: { command: 'npx', args: ['srv', '--password=SECRETO-ARG'], env: { API_KEY: 'SECRETO-ENV' } },
+  } }),
+  cli: [
+    'Checking MCP server health...',
+    '',
+    'github: https://api.githubcopilot.com/mcp/?token=SECRETO-CLI (HTTP) - ✓ Connected',
+    'claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ! Needs authentication',
+    'playwright: npx @playwright/mcp@latest - ✓ Connected',
+  ].join('\n'),
+};
+
+test('plantillas: hay 6 de empresa + técnicas, todas con equipo y descripción corta', () => {
+  const biz = Spec.PRESETS.filter((p) => p.area === 'empresa');
+  const tech = Spec.PRESETS.filter((p) => p.area === 'tecnico');
+  assert.equal(biz.length, 6);
+  assert.equal(biz.length + tech.length, Spec.PRESETS.length, 'todas tienen area');
+  Spec.PRESETS.forEach((p) => {
+    assert.ok(p.team && p.blurb && p.label, 'faltan datos de presentación en ' + p.id);
+    assert.ok(p.blurb.length <= 120, 'blurb demasiado largo en ' + p.id);
+  });
+  assert.equal(new Set(Spec.PRESETS.map((p) => p.id)).size, Spec.PRESETS.length, 'ids únicos');
+});
+
+test('plantillas de empresa: son conservadoras (nada de bypass, siempre un límite de pasos)', () => {
+  Spec.PRESETS.filter((p) => p.area === 'empresa').forEach((p) => {
+    assert.notEqual(p.frontmatter.permissionMode, 'bypassPermissions', p.id);
+    assert.ok(p.frontmatter.maxTurns > 0, p.id + ' sin maxTurns');
+    assert.ok(p.frontmatter.tools, p.id + ' debe declarar tools (mínimo privilegio)');
+    assert.notEqual(Spec.summarizeAccess(p.frontmatter).level, 'alto', p.id + ' no debería ser de riesgo alto');
+  });
+});
+
+test('PLAIN: cada uno de los 19 campos (y el cuerpo) tiene nombre y explicación en lenguaje simple', () => {
+  Spec.FIELD_ORDER.concat(['body']).forEach((key) => {
+    const pl = Spec.PLAIN[key];
+    assert.ok(pl && pl.label && pl.what, 'falta PLAIN.' + key);
+    assert.ok(pl.what.length >= 20 && pl.what.length <= 240, 'PLAIN.' + key + ' debería ser una explicación corta');
+    if (pl.risk) assert.ok(Spec.RISK_LABEL[pl.risk], 'riesgo inválido en PLAIN.' + key);
+  });
+});
+
+test('TOOL_GROUPS / TOOL_PLAIN: cada herramienta agrupada es conocida y tiene explicación', () => {
+  const known = new Set(Spec.TOOLS.map((t) => t.name));
+  const seen = new Set();
+  Spec.TOOL_GROUPS.forEach((g) => {
+    assert.ok(Spec.RISK_LABEL[g.risk], 'riesgo de grupo ' + g.id);
+    g.tools.forEach((t) => {
+      assert.ok(known.has(t), t + ' no existe en TOOLS');
+      assert.ok(!seen.has(t), t + ' repetida en dos grupos');
+      seen.add(t);
+      assert.ok(Spec.TOOL_PLAIN[t] && Spec.TOOL_PLAIN[t][0] && Spec.TOOL_PLAIN[t][1], 'falta TOOL_PLAIN.' + t);
+    });
+  });
+  assert.ok(['Read', 'Bash', 'Edit', 'WebFetch', 'Agent'].every((t) => seen.has(t)));
+});
+
+test('slugify: minúsculas, sin tildes ni símbolos, sin guiones sobrantes', () => {
+  assert.equal(Spec.slugify('Revisor de Contratos Ñandú!'), 'revisor-de-contratos-nandu');
+  assert.equal(Spec.slugify('  --Hola__Mundo--  '), 'hola-mundo');
+  assert.equal(Spec.slugify('a:b'), 'a-b');
+  assert.equal(Spec.slugify(''), '');
+  assert.equal(Spec.slugify('Análisis & Finanzas 2026'), 'analisis-finanzas-2026');
+});
+
+test('mcpToolPattern / mcpNames: normaliza como Claude Code', () => {
+  assert.equal(Spec.mcpToolPattern('github'), 'mcp__github__*');
+  assert.equal(Spec.mcpToolPattern('claude.ai Gmail'), 'mcp__claude_ai_Gmail__*');
+  assert.deepEqual(Spec.mcpNames({ mcpServers: ['a', { b: { type: 'stdio' } }] }), ['a', 'b']);
+  assert.deepEqual(Spec.mcpNames({}), []);
+});
+
+test('summarizeAccess: nivel de riesgo y qué puede / qué no puede', () => {
+  const ro = Spec.summarizeAccess({ name: 'x', description: DESC, tools: 'Read, Grep, Glob', maxTurns: 10 });
+  assert.equal(ro.level, 'bajo');
+  assert.ok(ro.cannot.some((c) => c.id === 'shell') && ro.cannot.some((c) => c.id === 'write'));
+  assert.ok(ro.checklist.every((c) => typeof c.ok === 'boolean' && c.text));
+
+  const sh = Spec.summarizeAccess({ name: 'x', description: DESC, tools: 'Read, Bash' });
+  assert.equal(sh.level, 'alto');
+  assert.ok(sh.can.some((c) => c.id === 'shell' && c.risk === 'alto'));
+
+  const web = Spec.summarizeAccess({ name: 'x', description: DESC, tools: 'Read, WebFetch' });
+  assert.equal(web.level, 'medio');
+
+  const all = Spec.summarizeAccess({ name: 'x', description: DESC });
+  assert.equal(all.level, 'alto', 'sin tools hereda todo: debe ser alto');
+
+  const byp = Spec.summarizeAccess({ name: 'x', description: DESC, tools: 'Read', permissionMode: 'bypassPermissions' });
+  assert.equal(byp.level, 'alto', 'bypassPermissions fuerza riesgo alto');
+
+  const partial = Spec.summarizeAccess({ name: 'x', description: DESC, disallowedTools: 'Bash' });
+  assert.ok(partial.can.some((c) => c.id === 'shell'), 'bloquear solo Bash deja PowerShell/Monitor: sigue pudiendo ejecutar comandos');
+  const blocked = Spec.summarizeAccess({ name: 'x', description: DESC, disallowedTools: 'Bash, PowerShell, Monitor, Edit, Write, NotebookEdit' });
+  assert.ok(blocked.cannot.some((c) => c.id === 'shell') && blocked.cannot.some((c) => c.id === 'write'), 'bloqueando todo el grupo sí figura como "no puede"');
+});
+
+test('accessCard: ficha en markdown con propósito, ruta, riesgo, permisos y controles', () => {
+  const p = Spec.PRESETS.find((x) => x.id === 'contract-reviewer');
+  const card = Spec.accessCard({ frontmatter: p.frontmatter, body: p.body }, { scope: 'user' });
+  assert.ok(/^# Ficha de seguridad: revisor-de-contratos/.test(card));
+  ['**Para qué sirve:**', '**Dónde se guarda:**', '~/.claude/agents/revisor-de-contratos.md', '**Nivel de riesgo:**', '## Puede', '## No puede', '## Controles'].forEach((t) => {
+    assert.ok(card.indexOf(t) !== -1, 'la ficha no incluye ' + t);
+  });
+  assert.ok(!/---\n/.test(card.split('\n').slice(0, 3).join('\n')), 'no mezcla frontmatter');
+});
+
+test('parseMcpInventory: entiende .mcp.json, claude mcp list, nombres sueltos y el JSON de list-mcp', () => {
+  const j = Spec.parseMcpInventory(SECRET_INPUTS.json);
+  assert.deepEqual(j.servers.map((s) => s.name).sort(), ['local', 'remoto']);
+  assert.equal(j.servers.find((s) => s.name === 'remoto').type, 'http');
+  assert.equal(j.servers.find((s) => s.name === 'local').type, 'stdio');
+
+  const c = Spec.parseMcpInventory(SECRET_INPUTS.cli);
+  assert.deepEqual(c.servers.map((s) => s.name), ['github', 'claude.ai Gmail', 'playwright']);
+  assert.equal(c.servers[0].status, 'conectado');
+  assert.ok(/inicio|sesi|auth/i.test(c.servers[1].status), 'detecta "Needs authentication": ' + c.servers[1].status);
+
+  assert.deepEqual(Spec.parseMcpInventory('github, playwright\nslack').servers.map((s) => s.name), ['github', 'playwright', 'slack']);
+  assert.deepEqual(Spec.parseMcpInventory({ servers: [{ name: 'a', type: 'http', origin: 'proyecto' }] }).servers.map((s) => s.name), ['a']);
+  assert.deepEqual(Spec.parseMcpInventory('').servers, []);
+  assert.deepEqual(Spec.parseMcpInventory('{ esto no es json').servers.map((s) => s.name).length >= 0, true, 'no explota con JSON roto');
+});
+
+test('parseMcpInventory: NUNCA devuelve claves, URLs, headers, args ni env', () => {
+  [SECRET_INPUTS.json, SECRET_INPUTS.cli].forEach((input) => {
+    const out = JSON.stringify(Spec.parseMcpInventory(input));
+    assert.ok(!/SECRETO/.test(out), 'se filtró un secreto: ' + out);
+    assert.ok(!/https?:\/\//.test(out), 'se filtró una URL: ' + out);
+    assert.ok(!/password|token|Bearer|API_KEY/i.test(out), 'se filtró un dato sensible: ' + out);
+  });
+  Spec.parseMcpInventory(SECRET_INPUTS.json).servers.forEach((s) => {
+    assert.deepEqual(Object.keys(s).filter((k) => ['name', 'origin', 'type', 'status'].indexOf(k) === -1), [], 'campos de más en ' + s.name);
+  });
+});
+
+test('parseMcpInventory: sanea nombres (caracteres de control, largo y duplicados)', () => {
+  const r = Spec.parseMcpInventory({ mcpServers: { 'ok\u0007name': {}, dup: {} } });
+  assert.ok(r.servers.every((s) => !/[\u0000-\u001f]/.test(s.name)));
+  const dup = Spec.parseMcpInventory('a: x\na: y');
+  assert.equal(dup.servers.length, 1);
+});
+
+// ───────────────────────── CLI: list-mcp / open-studio ─────────────────────────
+const LIST_MCP = path.join(ROOT, 'scripts', 'list-mcp.js');
+const OPEN_STUDIO = path.join(ROOT, 'scripts', 'open-studio.js');
+
+function projectWithMcp() {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, '.mcp.json'), SECRET_INPUTS.json);
+  fs.writeFileSync(path.join(dir, 'agente.md'), '---\nname: cargado\ndescription: Viene de un archivo\ntools: Read\n---\n\nCuerpo </script><b>x</b> & "comillas"');
+  return dir;
+}
+
+test('CLI list-mcp --json: devuelve nombres y tipos, jamás secretos', () => {
+  const dir = projectWithMcp();
+  const home = tmpDir(); // HOME vacío: que no lea el ~/.claude.json real de quien corre el test
+  const r = spawnSync(process.execPath, [LIST_MCP, '--json', '--cwd', dir], { encoding: 'utf8', env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home }) });
+  assert.equal(r.status, 0, r.stderr);
+  const data = JSON.parse(r.stdout);
+  assert.deepEqual(data.servers.map((s) => s.name).sort(), ['local', 'remoto']);
+  assert.ok(!/SECRETO|api\.ejemplo/.test(r.stdout), 'filtró secretos: ' + r.stdout);
+});
+
+test('CLI list-mcp: sin conectores sale 0 con un mensaje claro', () => {
+  const dir = tmpDir(); const home = tmpDir();
+  const r = spawnSync(process.execPath, [LIST_MCP, '--cwd', dir], { encoding: 'utf8', env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home }) });
+  assert.equal(r.status, 0);
+  assert.ok(/No encontré/.test(r.stdout));
+});
+
+test('CLI open-studio: genera una copia con conectores y agente precargados, sin secretos ni romper el HTML', () => {
+  const dir = projectWithMcp(); const home = tmpDir();
+  const out = path.join(dir, 'salida', 'estudio.html');
+  const r = spawnSync(process.execPath, [OPEN_STUDIO, '--cwd', dir, '--agent', path.join(dir, 'agente.md'), '--out', out], { encoding: 'utf8', env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home }) });
+  assert.equal(r.status, 0, r.stderr);
+  const html = fs.readFileSync(out, 'utf8');
+  assert.ok(!/SECRETO|api\.ejemplo/.test(html), 'la copia filtró secretos');
+  const inv = /<script type="application\/json" id="mcp-inventory">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(inv, 'falta #mcp-inventory');
+  assert.deepEqual(JSON.parse(inv[1]).servers.map((s) => s.name).sort(), ['local', 'remoto']);
+  const ag = /<script type="application\/json" id="agent-initial">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(ag, 'falta #agent-initial');
+  assert.ok(JSON.parse(ag[1]).indexOf('</script><b>x</b>') !== -1, 'el contenido se conserva');
+  assert.ok(ag[1].indexOf('</script>') === -1, '"</script>" del agente debe ir escapado dentro del JSON');
+  // el original de la skill queda intacto
+  assert.ok(fs.readFileSync(path.join(ROOT, 'studio', 'agent-studio.html'), 'utf8').indexOf('id="mcp-inventory"') === -1);
+});
+
+test('CLI open-studio: --no-mcp no inyecta inventario y un --agent inexistente sale con 2', () => {
+  const dir = tmpDir(); const out = path.join(dir, 'e.html');
+  assert.equal(spawnSync(process.execPath, [OPEN_STUDIO, '--no-mcp', '--out', out], { encoding: 'utf8' }).status, 0);
+  assert.ok(fs.readFileSync(out, 'utf8').indexOf('id="mcp-inventory"') === -1);
+  assert.equal(spawnSync(process.execPath, [OPEN_STUDIO, '--agent', path.join(dir, 'nope.md'), '--out', out], { encoding: 'utf8' }).status, 2);
+});
+
+// ───────────────────────── Estudio visual ─────────────────────────
+test('build-studio: agent-studio.html está al día (sin drift con agent-spec.js / studio.src.html)', () => {
+  const r = run(BUILD, ['--check']);
+  assert.equal(r.status, 0, r.err || r.out);
+});
+
+test('build-studio: el HTML es autocontenido y el marcador fue inyectado', () => {
+  const html = Build.build();
+  assert.ok(html.indexOf('/*@inline:agent-spec*/') === -1);
+  assert.ok(html.indexOf('FIELD_ORDER') !== -1);
+  assert.ok(!/<script[^>]+src=/i.test(html), 'no carga scripts externos');
+  assert.ok(!/<link[^>]+href="https?:[^"]+\.js/i.test(html));
+});
+
+test('estudio: trae lo pedido (asistente de Claude, conectores, bloqueadas con casillas, avanzados, estética cálida)', () => {
+  const html = Build.build();
+  ['Ajustes avanzados', 'Que Claude lo escriba por mí', 'Traer mis conectores', 'Ficha de aprobación'.slice(0, 5), 'claude.use(\'sample\')'.replace("claude.use('sample')", "use('sample')")].forEach((t) => {
+    assert.ok(html.indexOf(t) !== -1, 'el estudio no contiene "' + t + '"');
+  });
+  assert.ok(/id="mcp-dlg"/.test(html) && /id="panel-sum"/.test(html) && /f-block-/.test(html));
+  assert.ok(/Source Serif 4/.test(html) && /--accent:\s*#B4532F/i.test(html), 'paleta/tipografía de Claude');
+  assert.ok(/prefers-color-scheme:\s*dark/.test(html) && /:root\[data-theme="dark"\]/.test(html), 'tema oscuro');
+  assert.ok(!/localStorage\.setItem\([^)]*(url|token|secret)/i.test(html));
+});
+
+test('estudio: no usa la capability "mcp" (no pide acceso a los conectores del que mira la página)', () => {
+  const html = Build.build();
+  assert.ok(!/use\(\s*['"]mcp['"]\s*\)/.test(html), 'el estudio no debe llamar claude.use("mcp")');
+});
+
+test('build-studio: la variante Artifact no trae doctype/html/head/body', () => {
+  const frag = Build.toArtifactFragment(Build.build());
+  assert.ok(!/<!doctype/i.test(frag));
+  assert.ok(!/<\/?(html|head|body)[\s>]/i.test(frag));
+  assert.ok(/<script/i.test(frag), 'conserva los scripts');
+});
+
+// ───────── Firma en el chat ─────────
+test('firma: ida y vuelta de 1 y 2 líneas, y apagarla la quita', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const one = S2.withSignature('Instrucciones.\n', ':)', 'lupa');
+  assert.match(one, /^Instrucciones\.\n\n<!-- firma:inicio -->/);
+  assert.match(one, /\n:\) - lupa\n/);
+  assert.deepStrictEqual(S2.extractSignature(one), { body: 'Instrucciones.\n', face: ':)', bold: false, emoji: false, look: null });
+  const two = S2.withSignature(one, ' /\\_/\\\n( o.o )', 'lupa');
+  assert.strictEqual((two.match(/firma:inicio/g) || []).length, 1, 'no duplica el bloque');
+  assert.match(two, /```text\n \/\\_\/\\\n\( o\.o \) - lupa\n```/);
+  assert.strictEqual(S2.extractSignature(two).face, ' /\\_/\\\n( o.o )');
+  assert.strictEqual(S2.withSignature(two, null, 'lupa'), 'Instrucciones.\n');
+  const parsed = S2.parseAgentFile(S2.emitAgentFile({ frontmatter: { name: 'lupa', description: 'x' }, body: two }));
+  assert.strictEqual(S2.extractSignature(parsed.body).face, ' /\\_/\\\n( o.o )');
+});
+test('firma: la carita ASCII sale del mismo modelo que la pixelada', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const fm = { name: 'revisor-prs', description: 'x', tools: 'Read', model: 'opus', effort: 'high' };
+  const two = S2.asciiFace(fm, { lines: 2 });
+  assert.strictEqual(two.split('\n').length, 2);
+  assert.match(two.split('\n')[0], /VVV/, 'sombrero de opus');
+  assert.match(two, /o_o/, 'ojos high + boca default');
+  assert.strictEqual(S2.asciiFace(fm, { lines: 1 }), two.split('\n')[1]);
+  assert.match(S2.asciiFace({ name: 'a', model: 'haiku', permissionMode: 'acceptEdits', effort: 'low' }), /-‿-/);
+  assert.match(S2.asciiFace({ name: 'a', permissionMode: 'bypassPermissions', effort: 'max' }), /◉∀◉/);
+  assert.strictEqual(S2.asciiFace(fm, { variant: 3 }), S2.asciiFace(fm, { variant: 3 }), 'determinística');
+  assert.deepStrictEqual(S2.matchAsciiFace(fm, S2.asciiFace(fm, { lines: 1, variant: 4 })).lines, 1);
+  assert.strictEqual(S2.matchAsciiFace(fm, ':)'), null);
+  assert.strictEqual(S2.faceLines(' /\\_/\\\n( o.o )', 1), '( o.o )');
+});
+test('firma: límites de la carita', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const ids = new Set();
+  S2.FACE_PRESETS.forEach((p) => {
+    assert.ok(!ids.has(p.id), 'id repetido ' + p.id); ids.add(p.id);
+    assert.ok(p.group && p.label, 'grupo y nombre en ' + p.id);
+    assert.deepStrictEqual(S2.faceIssues(p.face), [], 'carita válida ' + p.id);
+    assert.strictEqual(S2.cleanFace(p.face), p.face, 'ya viene limpia ' + p.id);
+  });
+  assert.strictEqual(S2.cleanFace('a\nb\nc'), 'a\nb');
+  assert.strictEqual(S2.cleanFace('`x`'), "'x'");
+  assert.ok(S2.faceIssues('a\nb\nc').length > 0);
+  assert.strictEqual(S2.faceIssues(':)').length, 0);
+});
+
+test('firma: negrita y emoji del color, ida y vuelta', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const one = S2.withSignature('X', ':)', 'lupa', { bold: true, emoji: '🟢' });
+  assert.match(one, /\n\*\*🟢 :\) - lupa\*\*\n/);
+  assert.deepStrictEqual(S2.extractSignature(one), { body: 'X\n', face: ':)', bold: true, emoji: true, look: null });
+  const two = S2.withSignature('X', ' VVV\n(o_o)', 'lupa', { bold: true, emoji: '🔵' });
+  assert.match(two, /```text\n {4}VVV\n🔵 \(o_o\) - lupa\n```/, 'sin negrita en 2 líneas y sombrero corrido');
+  const ex = S2.extractSignature(two);
+  assert.strictEqual(ex.face, ' VVV\n(o_o)'); assert.strictEqual(ex.emoji, true); assert.strictEqual(ex.bold, false);
+});
+
+test('glosario: ids únicos, textos completos y patrones válidos', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const ids = new Set();
+  assert.ok(S2.GLOSSARY.length >= 30);
+  S2.GLOSSARY.forEach((g) => {
+    assert.ok(!ids.has(g.id), 'id repetido ' + g.id); ids.add(g.id);
+    assert.ok(g.term && g.plain && g.implica && g.match.length, 'completo ' + g.id);
+    g.match.forEach((m) => assert.doesNotThrow(() => new RegExp('(?<![\\p{L}\\p{N}_])(?:' + m + ')(?![\\p{L}\\p{N}_])', 'iu')));
+  });
+  const re = (id) => new RegExp('(?<![\\p{L}\\p{N}_])(?:' + S2.GLOSSARY.find((g) => g.id === id).match.join('|') + ')(?![\\p{L}\\p{N}_])', 'iu');
+  assert.ok(re('conector').test('Conectores (MCP)'));
+  assert.ok(re('claude-md').test('ignora el CLAUDE.md'));
+  assert.ok(!re('paso').test('pasó'), 'no corta palabras con tilde');
+});
+
+test('validador: detecta placeholders, bloques repetidos y conectores abiertos', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const body = 'Sos el asistente de políticas y respondés citando la fuente siempre.\n\n' + S2.BODY_SKELETON + '\n\n' + S2.BODY_SKELETON;
+  const codes = S2.validate({ frontmatter: { name: 'a', description: 'b', tools: 'Read, mcp__claude_ai_Gmail__*' }, body: body }).map((d) => d.code);
+  assert.ok(codes.includes('body-placeholder'));
+  assert.ok(codes.includes('body-duplicate'));
+  assert.ok(codes.includes('mcp-wildcard-open'));
+  const ok = S2.validate({ frontmatter: { name: 'a', description: 'b', tools: 'Read, mcp__claude_ai_Gmail__*', disallowedTools: 'mcp__claude_ai_Gmail__send_message' }, body: 'Hacé esto bien. '.repeat(20) }).map((d) => d.code);
+  assert.ok(!ok.includes('body-placeholder') && !ok.includes('body-duplicate') && !ok.includes('mcp-wildcard-open'));
+});
+
+test('plugin: archivos, campos que se sacan, nombre reservado y zip válido', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const agent = { frontmatter: { name: 'ruben', description: 'Responde políticas.', tools: 'Read', mcpServers: ['claude.ai Gmail'], permissionMode: 'plan' }, body: 'Sos Ruben.\n' };
+  const r = S2.pluginFiles(agent, { command: true });
+  assert.deepStrictEqual(Object.keys(r.files).sort(), ['.claude-plugin/plugin.json', 'README.md', 'agents/ruben.md', 'commands/principal.md']);
+  assert.deepStrictEqual(r.dropped.sort(), ['mcpServers', 'permissionMode']);
+  assert.ok(!/mcpServers|permissionMode/.test(r.files['agents/ruben.md']));
+  assert.strictEqual(JSON.parse(r.files['.claude-plugin/plugin.json']).name, 'ruben');
+  assert.match(r.files['commands/principal.md'], /\$ARGUMENTS/);
+  assert.strictEqual(r.agentRef, 'ruben:ruben');
+  assert.ok(!('settings.json' in r.files), 'no usa el "agent" de plugin (en desuso)');
+  assert.ok(S2.pluginNameIssues('claude-tools').length > 0);
+  assert.ok(S2.pluginNameIssues('Mi Plugin').length > 0);
+  assert.strictEqual(S2.pluginNameIssues('politicas-rrhh').length, 0);
+  const zip = Buffer.from(S2.zipFiles(r.files));
+  assert.strictEqual(zip.readUInt32LE(0), 0x04034b50);
+  const eocd = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.strictEqual(zip.readUInt16LE(eocd + 10), 4, 'cuatro archivos en el índice');
+  assert.ok(zip.includes(Buffer.from('agents/ruben.md')));
+});
+
+test('lenguaje natural: el pedido lleva reglas y catálogo, y la respuesta se limpia', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const p = S2.describePrompt('Quiero un asistente de políticas', { connectors: ['claude.ai Gmail'] });
+  assert.match(p, /<descripcion>\nQuiero un asistente de políticas\n<\/descripcion>/);
+  assert.match(p, /Mínimo privilegio/);
+  assert.match(p, /claude\.ai Gmail/);
+  assert.match(p, /- Read: /);
+  const c = S2.configFromDescription({ name: 'Mi Agente RRHH', tools: ['Read', 'Inventada'], connectors: ['claude.ai Gmail', 'claude.ai Slack'],
+    permissionMode: 'bypassPermissions', model: 'GPT', maxTurns: 999, color: 'violeta', body: 'Sos un asistente.' }, { connectors: ['claude.ai Gmail'] });
+  assert.strictEqual(c.frontmatter.name, 'mi-agente-rrhh');
+  assert.deepStrictEqual(c.frontmatter.tools, ['Read', 'mcp__claude_ai_Gmail__*']);
+  assert.deepStrictEqual(c.frontmatter.mcpServers, ['claude.ai Gmail']);
+  assert.strictEqual(c.frontmatter.permissionMode, undefined, 'nunca bypass');
+  assert.strictEqual(c.frontmatter.model, undefined);
+  assert.strictEqual(c.frontmatter.maxTurns, 200);
+  assert.strictEqual(c.frontmatter.color, undefined);
+  assert.strictEqual(c.dropped.length, 3);
+  const empty = S2.configFromDescription(null);
+  assert.strictEqual(empty.frontmatter.name, 'mi-agente');
+  assert.ok(empty.body.trim().length > 0);
+});
+
+test('aspecto: bichitos, sombreros y lentes en la firma, y se recupera al importar', () => {
+  const S2 = require('../scripts/agent-spec.js');
+  const fm = { name: 'lupa', model: 'opus', effort: 'high' };
+  const look = { creature: 'cangrejo', hat: 'galera', glasses: 'sol' };
+  const f = S2.asciiFace(fm, { look: look });
+  assert.match(f, /_█_\n\(\\\/\)\( ■_■ \)\(\\\/\)/);
+  assert.strictEqual(S2.asciiFace(fm, { look: look, lines: 1 }), '(\\/)( ■_■ )(\\/)');
+  assert.match(S2.asciiFace(fm, { look: { creature: 'calamar', hat: 'ninguno' } }), /\/\\\n\( o_o \)ʃʃ/);
+  assert.strictEqual(S2.asciiFace(fm, { look: { creature: 'pulpo', hat: 'ninguno' } }), '~( o_o )~');
+  assert.deepStrictEqual(S2.normLook({ creature: 'dragón', hat: 'x' }), S2.LOOK_DEFAULT);
+  const body = S2.withSignature('Hola', f, 'lupa', { look: look });
+  assert.match(body, /<!-- carita: cangrejo galera sol -->/);
+  const ex = S2.extractSignature(body);
+  assert.deepStrictEqual(ex.look, look);
+  assert.deepStrictEqual(S2.matchAsciiFace(fm, ex.face, 30, ex.look), { lines: 2, variant: 0 });
+});
+test('make-artifact: página completa con los conectores cargados', () => {
+  const os = require('os'); const fs = require('fs'); const path = require('path');
+  const out = path.join(os.tmpdir(), 'fabrica-test', 'index.html');
+  const { main } = require('../scripts/make-artifact.js');
+  const log = console.log; console.log = () => {};
+  try { assert.strictEqual(main(['--out', out, '--no-local', '--connectors', 'claude.ai Gmail, claude.ai Google Drive']), 0); } finally { console.log = log; }
+  const html = fs.readFileSync(out, 'utf8');
+  assert.match(html, /^<!doctype html>/i);
+  assert.match(html, /<title>Fábrica de agentes<\/title>/);
+  assert.match(html, /id="mcp-inventory">\{[^<]*"claude\.ai Google Drive"/);
+});

@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Manifiestos JSON válidos y versiones alineadas
+        run: |
+          node -e '
+          const fs=require("fs");
+          const m=JSON.parse(fs.readFileSync(".claude-plugin/marketplace.json"));
+          for (const p of m.plugins) {
+            const pj=JSON.parse(fs.readFileSync(p.source+"/.claude-plugin/plugin.json"));
+            if (pj.name!==p.name) throw new Error(`nombre distinto en ${p.source}`);
+            if (p.version && pj.version!==p.version) throw new Error(`versión distinta en ${p.name}: ${pj.version} vs ${p.version}`);
+            console.log("ok", p.name, pj.version);
+          }'
+      - name: Tests de agent-builder
+        working-directory: plugins/agent-builder/skills/agent-builder
+        run: node --test tests/
+      - name: Estudio visual sin drift
+        working-directory: plugins/agent-builder/skills/agent-builder
+        run: node scripts/build-studio.js --check
