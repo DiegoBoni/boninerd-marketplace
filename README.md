@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/releases/latest"><img src="https://img.shields.io/github/v/release/DiegoBoni/boninerd-marketplace?display_name=release&label=%C3%BAltima%20versi%C3%B3n&color=d97757" alt="Última versión"></a>
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml"><img src="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-93%20pasando-2ea44f" alt="93 tests">
+  <img src="https://img.shields.io/badge/tests-94%20pasando-2ea44f" alt="94 tests">
   <img src="https://img.shields.io/badge/Cowork%20%C2%B7%20Claude%20Code%20%C2%B7%20Claude.ai-compatible-8a63d2" alt="Compatible con Cowork, Claude Code y Claude.ai">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
 </p>
@@ -172,7 +172,18 @@ Tildá las apps que necesita: Gmail, Google Drive, Slack, Notion, GitHub… La F
   <img src="docs/images/connectors-light.png" alt="Conectores: lista de apps con casillas para habilitarlas">
 </picture>
 
-### Paso 6 · Crealo 🎉
+### Paso 6 · Revisá el resumen (y pasale la ficha a TI)
+
+A la derecha tenés siempre a tu agente **en criollo**: su nivel de riesgo, qué puede, qué no puede y qué controles tiene. Con **Copiar ficha de aprobación** te llevás ese resumen listo para que TI o Compliance lo apruebe antes de usarlo.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/summary-dark.png">
+    <img src="docs/images/summary-light.png" alt="Resumen del agente: riesgo bajo, qué puede, qué no puede y controles" width="460">
+  </picture>
+</p>
+
+### Paso 7 · Crealo 🎉
 
 Tocá **Crear agente** y elegí cómo llevártelo:
 

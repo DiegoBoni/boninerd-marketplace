@@ -742,3 +742,11 @@ test('make-artifact: página completa con los conectores cargados', () => {
   assert.match(html, /<title>Fábrica de agentes<\/title>/);
   assert.match(html, /id="mcp-inventory">\{[^<]*"claude\.ai Google Drive"/);
 });
+
+test('estudio: cada renglón del resumen va en un solo elemento (el glosario no rompe la grilla)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  const fn = src.slice(src.indexOf('function renderSummary('), src.indexOf('function renderSummary(') + 4000);
+  const lis = fn.match(/h\('li',[^;]*?\)\s*;/g) || [];
+  assert.ok(lis.length >= 4, 'no encontré los renglones del resumen');
+  lis.forEach((li) => assert.match(li, /h\('li',\s*[^,]+,\s*h\('span'/, 'renglón sin envolver: ' + li));
+});

@@ -2122,12 +2122,12 @@ function renderSummary(fm) {
     h('div', null, h('h3', null, 'Puede'),
       s.can.length ? h('ul', null, s.can.map(function (c) { return h('li', null, h('span', null, c.text, riskChip(c.risk, false))); })) : h('p', { class: 'help' }, 'Solo conversar y razonar.')),
     h('div', { class: 'no' }, h('h3', null, 'No puede'),
-      s.cannot.length ? h('ul', null, s.cannot.map(function (c) { return h('li', null, c.text); })) : h('p', { class: 'help' }, 'No tiene prohibiciones explícitas.'))));
+      s.cannot.length ? h('ul', null, s.cannot.map(function (c) { return h('li', null, h('span', null, c.text)); })) : h('p', { class: 'help' }, 'No tiene prohibiciones explícitas.'))));
   box.append(h('div', { class: 'checks' }, h('h3', null, 'Controles'),
-    h('ul', null, s.checklist.map(function (c) { return h('li', { class: c.ok ? null : 'bad' }, c.text); }))));
+    h('ul', null, s.checklist.map(function (c) { return h('li', { class: c.ok ? null : 'bad' }, h('span', null, c.text)); }))));
   if (s.notes.length) {
     box.append(h('div', { class: 'notes' }, h('h3', null, 'A tener en cuenta'),
-      h('ul', null, s.notes.map(function (n) { return h('li', { class: n.tone }, n.text); }))));
+      h('ul', null, s.notes.map(function (n) { return h('li', { class: n.tone }, h('span', null, n.text)); }))));
   }
   var ready = !!(fm.name && fm.description);
   if (!ready) box.append(h('p', { class: 'help' }, 'Completá el nombre y la descripción para que la ficha quede lista para compartir.'));
