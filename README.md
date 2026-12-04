@@ -104,7 +104,7 @@ scripts/
 ## Contribuir
 
 ¿Encontraste un error o tenés una idea? Abrí un [issue](https://github.com/DiegoBoni/boninerd-marketplace/issues).
-Para proponer cambios: hacé un fork, corré los tests (`cd plugins/agent-builder/skills/agent-builder && node --test tests/`) y mandá un pull request.
+Para proponer cambios: hacé un fork, corré los tests (`cd plugins/agent-builder/skills/agent-builder && node --test tests/agent-builder.test.js`) y mandá un pull request.
 
 <details>
 <summary>Para mantenedores: cómo publicar una versión nueva</summary>

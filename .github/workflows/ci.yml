@@ -26,7 +26,7 @@ jobs:
           }'
       - name: Tests de agent-builder
         working-directory: plugins/agent-builder/skills/agent-builder
-        run: node --test tests/
+        run: node --test tests/agent-builder.test.js
       - name: Estudio visual sin drift
         working-directory: plugins/agent-builder/skills/agent-builder
         run: node scripts/build-studio.js --check

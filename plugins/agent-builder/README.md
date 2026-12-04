@@ -70,7 +70,7 @@ Sin Node: abrí `skills/agent-builder/studio/agent-studio.html` directo en el na
 ## Desarrollo
 
 ```bash
-cd skills/agent-builder && node --test tests/
+cd skills/agent-builder && node --test tests/agent-builder.test.js
 ```
 
 Si cambiás `scripts/agent-spec.js` o `studio/studio.src.html`, regenerá el estudio con `node scripts/build-studio.js` (`--check` falla si quedó desactualizado; la CI lo verifica).

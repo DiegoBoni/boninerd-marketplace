@@ -16,7 +16,7 @@ const pj=`plugins/${p}/.claude-plugin/plugin.json`,mj=".claude-plugin/marketplac
 const a=JSON.parse(fs.readFileSync(pj));a.version=v;fs.writeFileSync(pj,JSON.stringify(a,null,2)+"\n");
 const m=JSON.parse(fs.readFileSync(mj));const e=m.plugins.find(x=>x.name===p);if(!e)throw new Error("plugin no listado");
 e.version=v;fs.writeFileSync(mj,JSON.stringify(m,null,2)+"\n");' "$VERSION" "$PLUGIN"
-(cd "plugins/$PLUGIN/skills/$PLUGIN" && node --test tests/ && node scripts/build-studio.js --check)
+(cd "plugins/$PLUGIN/skills/$PLUGIN" && node --test tests/agent-builder.test.js && node scripts/build-studio.js --check)
 git add -A && git commit -m "release: $PLUGIN v$VERSION"
 git tag -a "$PLUGIN--v$VERSION" -m "$PLUGIN v$VERSION"
 git push origin HEAD "$PLUGIN--v$VERSION"
