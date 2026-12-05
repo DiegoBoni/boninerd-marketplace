@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/releases/latest"><img src="https://img.shields.io/github/v/release/DiegoBoni/boninerd-marketplace?display_name=release&label=%C3%BAltima%20versi%C3%B3n&color=d97757" alt="Última versión"></a>
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml"><img src="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-94%20pasando-2ea44f" alt="94 tests">
+  <img src="https://img.shields.io/badge/tests-101%20pasando-2ea44f" alt="101 tests">
   <img src="https://img.shields.io/badge/Cowork%20%C2%B7%20Claude%20Code%20%C2%B7%20Claude.ai-compatible-8a63d2" alt="Compatible con Cowork, Claude Code y Claude.ai">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
 </p>
@@ -202,6 +202,7 @@ A la derecha tenés siempre a tu agente **en criollo**: su nivel de riesgo, qué
 Tocá **Crear agente** y elegí cómo llevártelo:
 
 - 📦 **Como plugin** para instalar en Cowork o Claude Code (con un comando para usarlo como asistente principal).
+- 🚀 **Instalar en Cowork** en un paso: copia un pedido, lo pegás en el chat de Cowork y Claude te muestra el plugin con el botón para instalarlo. Sin bajar ni subir archivos.
 - 📁 **Directo en la carpeta** del proyecto.
 - 💻 **Con un comando** de terminal (Mac, Linux o Windows) que no pisa nada existente.
 - 📋 **Copiar para Claude** y que Claude lo guarde por vos.
@@ -228,6 +229,7 @@ No hace falta abrir el taller: también funciona conversando.
 | *"Revisá este agente: .claude/agents/soporte.md"* | Lo chequea contra la doc oficial y explica cada problema. |
 | *"Haceme la ficha de aprobación de este agente para TI"* | Arma la ficha de riesgo: qué puede, qué no y qué controles tiene. |
 | *"Empaquetá este agente como plugin"* | Genera el `.zip` listo para instalar en Cowork o Claude Code. |
+| *"Instalame este agente en Cowork"* | En Cowork, te muestra el plugin en el chat con el botón para instalarlo. |
 
 <details>
 <summary>⌨️ <b>Comandos para la terminal</b> (requiere Node 18+)</summary>
@@ -252,6 +254,7 @@ node scripts/validate-agent.js .claude/agents/mi-agente.md --card
 
 ```bash
 node scripts/make-plugin.js .claude/agents/mi-agente.md --out mi-agente.zip
+node scripts/make-plugin.js .claude/agents/mi-agente.md --cowork --out <carpeta>   # mi-agente.plugin para Cowork
 ```
 
 Sin Node: abrí `studio/agent-studio.html` con doble click y funciona igual (en Chrome o Edge, **Mis agentes** te deja elegir la carpeta y guardar ahí mismo).
@@ -311,17 +314,19 @@ plugins/
 docs/images/                         las capturas de este README
 scripts/
   package-skill.sh                   arma el archivo .skill para subir a mano
-  release.sh                         publica una versión nueva
+  bump-version.sh                    prepara una versión nueva en tu rama (se publica al mergear)
+  release.sh                         publica una versión nueva directo desde main
 .github/workflows/                   tests automáticos y publicación de versiones
 ```
 
 <details>
 <summary>🧑‍🔧 <b>Para mantenedores: cómo publicar una versión nueva</b></summary>
 
-1. Hacé los cambios en `plugins/<plugin>/` y commitealos.
-2. Agregá la entrada `## [X.Y.Z] - AAAA-MM-DD` en [CHANGELOG.md](CHANGELOG.md) y commiteala.
-3. Corré `scripts/release.sh X.Y.Z [plugin]`: sube la versión en `plugin.json` y `marketplace.json`, corre los tests, commitea, crea el tag `<plugin>--vX.Y.Z` y pushea.
-4. GitHub Actions crea la Release con el `.skill` adjunto, y a quienes lo instalaron desde el marketplace les llega solo.
+1. En tu rama, hacé los cambios en `plugins/<plugin>/` y anotalos en [CHANGELOG.md](CHANGELOG.md) bajo `## [Sin publicar]`.
+2. Antes de abrir el PR, corré `scripts/bump-version.sh X.Y.Z [plugin]`: sube la versión en `plugin.json` y `marketplace.json` y convierte "Sin publicar" en `## [X.Y.Z] - AAAA-MM-DD`. Commitealo.
+3. Mergeá el PR. GitHub Actions ve que esa versión no tiene Release, crea el tag `<plugin>--vX.Y.Z` y la Release con el `.skill` adjunto, y a quienes lo instalaron desde el marketplace les llega solo.
+
+El CI del PR falla si un plugin cambió y la versión sigue igual (los README no cuentan). Sin PR, desde main: `scripts/release.sh X.Y.Z [plugin]` hace todo y pushea el tag. Si una Release no salió, Actions → **Release** → **Run workflow** la vuelve a intentar.
 
 > ⚠️ Claude detecta las actualizaciones por el número de `version`. Si cambiás el código sin subir la versión, nadie se entera.
 

@@ -45,6 +45,7 @@ Pedile a Claude cualquiera de estas cosas:
 | *"Revisá este agente: .claude/agents/x.md"* | Corre el validador y explica cada hallazgo. |
 | *"Haceme la ficha de aprobación de este agente"* | Genera la ficha de riesgo para TI. |
 | *"Empaquetá este agente como plugin"* | Genera el `.zip` instalable en Cowork / Claude Code. |
+| *"Instalame este agente en Cowork"* | En Cowork, muestra el plugin en el chat con el botón para instalarlo (también desde el botón **Instalar en Cowork** de la Fábrica). |
 
 ### Desde la terminal
 
@@ -68,6 +69,7 @@ node scripts/validate-agent.js .claude/agents/mi-agente.md --card
 
 ```bash
 node scripts/make-plugin.js .claude/agents/mi-agente.md --out mi-agente.zip
+node scripts/make-plugin.js .claude/agents/mi-agente.md --cowork --out <carpeta>   # mi-agente.plugin para Cowork
 ```
 
 Sin Node: abrí `skills/agent-builder/studio/agent-studio.html` directo en el navegador.

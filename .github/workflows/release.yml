@@ -1,30 +1,79 @@
 name: Release
+# Publica sola cada versión nueva: cuando llega a main un plugin cuya versión (plugin.json) todavía no tiene
+# Release, crea el tag <plugin>--v<versión> y la Release con el .skill adjunto y las notas del CHANGELOG.
+# También corre con un tag pusheado a mano (scripts/release.sh) o desde Actions → Release → Run workflow.
+# Si ya existe la Release de esa versión, no hace nada: se puede correr las veces que haga falta.
 on:
   push:
+    branches: [main]
     tags: ['*--v*.*.*']
+  workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Plugin y versión desde el tag
-        id: meta
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          echo "plugin=${TAG%--v*}" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG##*--v}" >> "$GITHUB_OUTPUT"
-      - name: Empaquetar .skill
-        run: scripts/package-skill.sh "${{ steps.meta.outputs.plugin }}"
-      - name: Notas desde el CHANGELOG
-        run: |
-          awk -v v="${{ steps.meta.outputs.version }}" '
-            $0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
-      - name: Crear la Release
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Versiones sin publicar
+        id: pending
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "dist/${{ steps.meta.outputs.plugin }}.skill" \
-            --title "${{ steps.meta.outputs.plugin }} v${{ steps.meta.outputs.version }}" \
-            --notes-file notes.md --latest
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            CANDIDATES="${GITHUB_REF_NAME%--v*} ${GITHUB_REF_NAME##*--v}"
+          else
+            CANDIDATES=$(node -e '
+              const fs=require("fs");
+              for (const p of JSON.parse(fs.readFileSync(".claude-plugin/marketplace.json")).plugins) {
+                const v=JSON.parse(fs.readFileSync(p.source+"/.claude-plugin/plugin.json")).version;
+                if (v) console.log(p.name+" "+v);
+              }')
+          fi
+          TODO=""
+          while read -r PLUGIN VERSION; do
+            [ -n "$PLUGIN" ] || continue
+            TAG="$PLUGIN--v$VERSION"
+            if gh release view "$TAG" >/dev/null 2>&1; then echo "Ya publicado: $TAG"; continue; fi
+            if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+              echo "::error::$TAG no tiene entrada '## [$VERSION]' en CHANGELOG.md. Corré scripts/bump-version.sh $VERSION $PLUGIN."
+              exit 1
+            fi
+            echo "Para publicar: $TAG"
+            TODO="$TODO $PLUGIN:$VERSION"
+          done <<< "$CANDIDATES"
+          echo "todo=${TODO# }" >> "$GITHUB_OUTPUT"
+      - name: Tests antes de publicar
+        if: steps.pending.outputs.todo != ''
+        run: |
+          for item in ${{ steps.pending.outputs.todo }}; do
+            p="${item%%:*}"; d="plugins/$p/skills/$p"
+            [ -d "$d/tests" ] && (cd "$d" && node --test tests/*.test.js)
+            [ -f "$d/scripts/build-studio.js" ] && (cd "$d" && node scripts/build-studio.js --check)
+          done
+      - name: Crear tags y Releases
+        if: steps.pending.outputs.todo != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for item in ${{ steps.pending.outputs.todo }}; do
+            PLUGIN="${item%%:*}"; VERSION="${item##*:}"; TAG="$PLUGIN--v$VERSION"
+            scripts/package-skill.sh "$PLUGIN"
+            awk -v v="$VERSION" '
+              $0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+            gh release create "$TAG" "dist/$PLUGIN.skill" \
+              --target "$GITHUB_SHA" \
+              --title "$PLUGIN v$VERSION" \
+              --notes-file notes.md --latest
+            echo "Publicado $TAG" >> "$GITHUB_STEP_SUMMARY"
+          done

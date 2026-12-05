@@ -3,7 +3,7 @@
 Todos los cambios de los plugins de este marketplace. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 Las versiones son por plugin: cada entrada indica a cuál corresponde.
 
-## [Sin publicar]
+## [1.1.0] - 2026-12-05
 
 ### agent-builder
 
@@ -13,7 +13,15 @@ Las versiones son por plugin: cada entrada indica a cuál corresponde.
 - Nuevo nivel de riesgo **máximo** (acceso completo o comandos + sin frenos), en el resumen, la ficha de aprobación (que ahora también dice el nivel de poder) y un aviso nuevo del validador (`superagent-unbounded`).
 - **Mis agentes**: lista los agentes de la cuenta (`~/.claude/agents`, `.claude/agents` del proyecto y los de plugins instalados o sincronizados) con nivel de poder, riesgo y errores. "Ver y editar" los carga en el estudio con una barra de edición; "Guardar cambios" reemplaza el archivo dejando una copia `.bak`, directo desde el navegador (Chrome o Edge, eligiendo la carpeta) o con un comando de terminal / texto para Claude. Los de plugins se ven y se copian como agente propio.
 - `scripts/list-agents.js` (con `--json`, `--redact`, `--no-plugins`). `open-studio.js` y `make-artifact.js` cargan la lista (`--no-agents` para no hacerlo); en el artefacto va sin rutas de la máquina y sin el contenido de agentes que parecen tener claves.
-- 6 tests nuevos (100 en total).
+- **Instalar en Cowork**: botón nuevo en "Guardarlo como plugin". Copia un pedido para pegar en el chat de Cowork; Claude arma el plugin y aparece en el chat con el botón para instalarlo, sin bajar ni subir archivos. Al terminar un agente en Cowork, la skill también lo ofrece.
+- `make-plugin.js --cowork` arma `<plugin>.plugin`, y `--out` acepta una carpeta (la de salida de Cowork).
+- 7 tests nuevos (101 en total).
+
+### Repositorio
+
+#### Corregido
+- La versión con niveles de poder y "Mis agentes" se mergeó sin publicarse: nadie subió la versión ni creó el tag. Ahora la Release sale **sola al mergear a main** cuando la versión del plugin todavía no tiene Release, y el CI de cada PR avisa si un plugin cambió sin subir la versión.
+- `scripts/bump-version.sh` sube la versión en la rama del PR (y convierte "Sin publicar" en la entrada de la versión); `scripts/release.sh` queda para publicar directo desde main.
 
 ## [1.0.1] - 2026-12-04
 

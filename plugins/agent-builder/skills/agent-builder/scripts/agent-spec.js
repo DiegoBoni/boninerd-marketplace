@@ -1920,6 +1920,25 @@
       '', 'Hecho con la Fábrica de agentes.'].filter(function (l) { return l !== null; }).join('\n') + '\n';
     return { files: files, dropped: dropped, issues: pluginNameIssues(pluginName), agentRef: pluginName + ':' + fm.name, commandRef: '/' + pluginName + ':principal' };
   }
+  /**
+   * Pedido para pegar en el chat de Cowork: Claude arma <plugin>.plugin con make-plugin.js y lo deja en la carpeta
+   * de salida de la sesión, donde el chat lo muestra con el botón para instalarlo.
+   * opts: { pluginName, author, command }
+   */
+  function coworkInstallPrompt(md, opts) {
+    opts = opts || {};
+    const parsed = parseAgentFile(md);
+    const name = (parsed.frontmatter && parsed.frontmatter.name) || 'agente';
+    const plugin = opts.pluginName || name;
+    const args = [name + '.md'];
+    if (plugin !== name) args.push('--name ' + plugin);
+    if (opts.author) args.push('--author "' + String(opts.author).replace(/["\\$`]/g, '') + '"');
+    if (opts.command === false) args.push('--no-command');
+    args.push('--cowork --out <tu carpeta de salida>');
+    return 'Instalame este agente en Cowork como plugin "' + plugin + '", con la skill agent-builder: guardalo como ' + name +
+      '.md en una carpeta temporal, validalo y corré\n\n    node <skill>/scripts/make-plugin.js ' + args.join(' ') +
+      '\n\npara que me aparezca en el chat el plugin con el botón para instalarlo.\n\n```md\n' + md.replace(/\n?$/, '\n') + '```\n';
+  }
   /** ZIP sin compresión (método "store"), suficiente para texto. files: {ruta: texto}. Devuelve Uint8Array. */
   const CRC_TABLE = (function () { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
@@ -2336,6 +2355,7 @@
     pluginNameIssues: pluginNameIssues,
     principalCommand: principalCommand,
     pluginFiles: pluginFiles,
+    coworkInstallPrompt: coworkInstallPrompt,
     zipFiles: zipFiles,
     suggest: suggest,
     PLAIN: PLAIN,

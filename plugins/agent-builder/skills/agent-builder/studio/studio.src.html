@@ -2525,7 +2525,8 @@ function openCreate() {
     var pAuthor = h('input', { type: 'text', id: 'cr-plugin-author', value: st.pluginAuthor || '', placeholder: 'Opcional: tu nombre o el de tu empresa', autocomplete: 'off' });
     var pCmd = h('input', { type: 'checkbox', id: 'cr-plugin-cmd', checked: st.pluginCommand !== false });
     var msg = h('p', { class: 'help', id: 'cr-plugin-msg' });
-    var dl = h('button', { class: 'btn small primary', type: 'button' }, 'Descargar plugin (.zip)');
+    var cw = h('button', { class: 'btn small primary', type: 'button' }, 'Instalar en Cowork');
+    var dl = h('button', { class: 'btn small', type: 'button' }, 'Descargar plugin (.zip)');
     function build() {
       var pn = pName.value.trim(); st.pluginAuthor = pAuthor.value.trim(); st.pluginCommand = pCmd.checked; persist();
       return S.pluginFiles({ frontmatter: toFrontmatter(st), body: fullBody() }, { pluginName: pn, author: st.pluginAuthor ? { name: st.pluginAuthor } : null, command: pCmd.checked });
@@ -2534,7 +2535,7 @@ function openCreate() {
       var r = build();
       msg.style.color = r.issues.length ? 'var(--err)' : '';
       msg.textContent = r.issues.length ? r.issues.join(' ') : 'Se va a llamar ' + r.agentRef + '.' + (pCmd.checked ? ' Para usarlo como asistente principal: ' + r.commandRef : '');
-      dl.disabled = !!r.issues.length;
+      dl.disabled = cw.disabled = !!r.issues.length;
     }
     [pName, pAuthor].forEach(function (i) { i.addEventListener('input', check); });
     pCmd.addEventListener('change', check);
@@ -2542,16 +2543,22 @@ function openCreate() {
       var r = build(); if (r.issues.length) { check(); return; }
       saveBinary(JSON.parse(r.files['.claude-plugin/plugin.json']).name + '.zip', S.zipFiles(r.files));
     });
+    cw.addEventListener('click', function () {
+      var r = build(); if (r.issues.length) { check(); return; }
+      copyText(S.coworkInstallPrompt(lastMd, { pluginName: pName.value.trim(), author: st.pluginAuthor, command: pCmd.checked }),
+        'Copiado: pegalo en el chat de Cowork y tocá Instalar en el plugin que te arma Claude');
+    });
     var dropped = S.PLUGIN_IGNORED.filter(function (k) { return fm[k] !== undefined; });
     body.append(h('div', { class: 'cr-way cr-plugin' }, h('h4', null, 'Guardarlo como plugin (Cowork y Claude Code)'),
-      h('p', { class: 'help' }, 'Un paquete listo para instalar. En Cowork: Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip. Trae un instructivo (README) adentro.'),
+      h('p', { class: 'help' }, 'Instalar en Cowork: copia un pedido para pegar en el chat de Cowork. Claude arma el plugin y te aparece en el chat con el botón para instalarlo, sin bajar ni subir archivos.'),
+      h('p', { class: 'help' }, 'O descargá el .zip y subilo a mano: Personalizar → Plugins → Agregar → Subir plugin. Trae un instructivo (README) adentro.'),
       h('div', { class: 'cr-grid' },
         h('label', { for: 'cr-plugin-name' }, 'Nombre del plugin'), pName,
         h('label', { for: 'cr-plugin-author' }, 'Autor'), pAuthor),
       h('label', { class: 'switch-row', for: 'cr-plugin-cmd' }, pCmd, h('span', null, 'Incluir el comando para usarlo como asistente principal')),
       h('p', { class: 'help' }, 'Con el comando, escribís /<plugin>:principal y la conversación pasa a trabajar como este agente (sirve en Cowork y en Claude Code). Ojo: en ese modo sus límites de herramientas son instrucciones, no un bloqueo. Para que en Claude Code sea siempre el principal con sus límites reales: claude --agent <plugin>:' + (name || 'agente') + '.'),
       dropped.length ? h('p', { class: 'help', style: 'color:var(--warn)' }, 'Dentro de un plugin no se aplican y se sacan: ' + dropped.join(', ') + '. Los conectores se activan desde la pestaña Conectores del plugin o de tu cuenta.') : null,
-      msg, h('div', { class: 'row-actions' }, dl)));
+      msg, h('div', { class: 'row-actions' }, cw, dl)));
     check();
   })();
   var where = scope === 'user' ? 'en cualquier carpeta (va a tu usuario)' : (scope === 'plugin' ? 'parado en la carpeta raíz del plugin' : 'parado en la carpeta raíz del proyecto');

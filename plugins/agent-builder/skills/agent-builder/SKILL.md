@@ -47,6 +47,7 @@ los conectores de la máquina). Sin Node: abrir `<skill>/studio/agent-studio.htm
 | Ya tiene un agente y quiere revisarlo | **Validar**: `node <skill>/scripts/validate-agent.js <archivo.md | carpeta>` y explicar cada hallazgo |
 | Necesita que TI / Compliance lo apruebe | **Ficha**: `node <skill>/scripts/validate-agent.js <archivo.md> --card [--scope user|project|managed]` (riesgo, qué puede y qué no, controles) |
 | Quiere el agente como plugin para Cowork | `node <skill>/scripts/make-plugin.js <agente.md>` (ver más abajo) |
+| Está en **Cowork** y quiere instalar el agente (o pegó "Instalame este agente en Cowork…" desde la Fábrica) | Guardá el `.md` en una carpeta temporal, validalo y corré `make-plugin.js <agente.md> --cowork --out <carpeta de salida de la sesión>`: el chat muestra `<plugin>.plugin` con el botón para instalarlo. Al terminar un agente en Cowork, ofrecelo vos. |
 
 Respondé en el idioma del usuario. Si trae un agente exportado desde el estudio ("Copiar para Claude"), leelo,
 validalo y escribilo donde corresponda sin rehacer las decisiones.
@@ -85,6 +86,8 @@ validalo y escribilo donde corresponda sin rehacer las decisiones.
 7. **Entregá un resumen corto**: ruta del archivo, tabla campo → valor → por qué, qué quedó omitido a propósito,
    y cómo probarlo (`/agents` para listarlo; pedirle a Claude "usá el agente X para …"; o `claude --agent <name>`).
    Ofrecé abrir el estudio para ajustarlo visualmente (importar el `.md` creado).
+   **En Cowork** (la sesión tiene carpeta de salida y no hay `~/.claude/agents` del usuario): ofrecé instalarlo como plugin
+   con `make-plugin.js <agente.md> --cowork --out <carpeta de salida>`; el chat muestra el `.plugin` con el botón para instalarlo.
 
 ## El estudio visual
 
@@ -107,6 +110,7 @@ skill; `--agent <archivo.md>` edita uno existente; `--with-cli` suma plugins y c
 - **Guardar como plugin (Cowork y Claude Code)**, primera opción del diálogo de Crear: descarga `<plugin>.zip` con `.claude-plugin/plugin.json`, `agents/<nombre>.md`, `README.md` y (opcional) `commands/principal.md`. En Cowork se instala en Personalizar → Plugins → Agregar → Subir plugin. Saca `permissionMode`, `hooks`, `mcpServers` e `initialPrompt` (los plugins los ignoran) y avisa. Nombre del plugin en kebab-case y no reservado (`claude-…`, `anthropic-…`).
   - **Agente principal "si lo pedimos"**: `/<plugin>:principal [pedido]` hace que la conversación trabaje como el agente (Cowork y Claude Code; ahí los límites de herramientas son instrucciones, no bloqueo). Para que sea siempre el principal con límites reales: `claude --agent <plugin>:<agente>` o `"agent"` en el `.claude/settings.json` del usuario. **No** generar `settings.json` con `agent` dentro del plugin: Claude Code lo marca en desuso.
   - Desde la terminal: `node <skill>/scripts/make-plugin.js <agente.md> [--name x] [--author "…"] [--no-command] [--out x.zip]`, y verificar con `claude plugin validate <carpeta>` (con el zip descomprimido).
+  - **Instalar en Cowork** (botón del mismo cuadro): copia un pedido para pegar en el chat de Cowork. Ahí Claude corre `make-plugin.js <agente.md> --cowork --out <carpeta de salida>`, que arma `<plugin>.plugin` (zip con la raíz del plugin, armado en una carpeta temporal y copiado después) y el chat lo muestra con el botón para instalarlo. La página sola no puede instalar plugins: siempre pasa por Claude o por subir el .zip.
 - **Botón "Crear agente"**: muestra la ruta final según el destino (proyecto / usuario / plugin / organización / sesión) y ofrece tres formas de crearlo: elegir la carpeta y guardarlo directo (navegadores con File System Access, fuera del visor de Claude), un comando de terminal para Mac/Linux o PowerShell que crea la carpeta, escribe el archivo, imprime la ruta absoluta y **no pisa** uno existente, o "Copiar para Claude" / Descargar. Si hay errores del chequeo, no deja crear hasta corregirlos. Para `--agents` da el comando `claude --agents '<json>'`.
 - **Resumen** en lenguaje simple (riesgo bajo/medio/alto, qué puede y qué no, controles) + **ficha de aprobación** para copiar/descargar. Pestañas Archivo, Chequeo (mismas reglas que el validador) y JSON para `--agents`.
 - Click en la carita o en el inventario salta a la opción (ojos = esfuerzo, sombrero = modelo, boca = permisos, ranuras = herramientas/conectores/skills/hooks/memoria…). Importar un `.md` es **fiel**: no agrega los permisos por defecto.
@@ -128,7 +132,7 @@ scripts/list-mcp.js           lista los servidores MCP del usuario (solo nombre/
 scripts/list-agents.js        lista los agentes de la cuenta (usuario, proyecto, plugins) con nivel de poder y riesgo (--json, --redact)
 scripts/open-studio.js        abre el estudio con los conectores del usuario y (opcional) un agente ya cargados
 scripts/build-studio.js       arma studio/agent-studio.html inyectando agent-spec.js
-scripts/make-plugin.js        empaqueta un agente como plugin .zip para Cowork / Claude Code
+scripts/make-plugin.js        empaqueta un agente como plugin .zip (o .plugin con --cowork) para Cowork / Claude Code
 scripts/make-artifact.js      deja la Fábrica lista para publicar como artefacto, con los conectores cargados
 studio/studio.src.html        fuente del estudio visual · studio/agent-studio.html  → el archivo listo para abrir
 templates/agent-full.md       bloque YAML completo y comentado (los 19 campos) · agent-minimal.md  → ejemplo mínimo
