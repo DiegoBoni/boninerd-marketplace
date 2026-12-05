@@ -710,7 +710,10 @@
       if (PERMISSION_MODES.indexOf(p) === -1) {
         add('error', 'permissionMode', 'permission-invalid', '"permissionMode" debe ser uno de: ' + PERMISSION_MODES.join(', ') + '.');
       } else {
-        if (p === 'bypassPermissions') add('warn', 'permissionMode', 'permission-bypass', 'bypassPermissions saltea los permisos y solo se respeta si la sesión principal ya está en ese modo. Úsalo solo en entornos controlados.');
+        if (p === 'bypassPermissions') {
+          add('warn', 'permissionMode', 'permission-bypass', 'bypassPermissions saltea los permisos y solo se respeta si la sesión principal ya está en ese modo. Úsalo solo en entornos controlados.');
+          if (!has('tools')) add('warn', 'permissionMode', 'superagent-unbounded', 'Acceso completo (sin lista de herramientas) y sin pedir permiso: es un superagente sin frenos. Puede ejecutar comandos, borrar archivos y usar todos los conectores sin avisar.');
+        }
         else add('info', 'permissionMode', 'permission-overridden', 'Si la conversación principal está en bypassPermissions, acceptEdits o auto, el agente usa ese modo y este valor se ignora. En plan, siempre queda en plan.');
         if (p === 'plan' && tools && tools.some(function (e) { return /^(Edit|Write|NotebookEdit)$/.test(toolBase(e)); })) {
           add('info', 'permissionMode', 'plan-with-write', 'En modo plan el agente es de solo lectura: las herramientas de escritura no se van a usar.');
@@ -1450,6 +1453,90 @@
     bypassPermissions: { label: 'Sin controles', what: 'Hace todo sin pedir confirmación. Solo para entornos aislados y de confianza.' },
   };
 
+  // ───────────────────────── Niveles de poder: Podado · Moderado · Superagente ─────────────────────────
+  // Atajo para gente no técnica: un nivel fija las herramientas propias de Claude Code, el límite de pasos y
+  // (en Superagente) cuándo pide permiso. Los conectores (mcp__…) se eligen aparte y se conservan.
+  const POWER_LEVELS = [
+    {
+      id: 'podado', emoji: '🌱', label: 'Podado', tagline: 'Mira y responde', risk: 'bajo',
+      what: 'Solo lee y busca en los archivos. No cambia nada, no ejecuta comandos ni sale a internet. Ideal para consultas y para empezar.',
+      can: ['Leer y buscar archivos'],
+      cannot: ['Modificar archivos', 'Ejecutar comandos', 'Salir a internet', 'Delegar en otros agentes'],
+      tools: ['Read', 'Grep', 'Glob'], maxTurns: 20,
+    },
+    {
+      id: 'moderado', emoji: '⚖️', label: 'Moderado', tagline: 'Trabaja con cuidado', risk: 'medio',
+      what: 'Lee, crea y modifica archivos, y busca en internet. No ejecuta comandos en la computadora ni delega en otros agentes. Pide permiso antes de cambiar algo.',
+      can: ['Leer, crear y modificar archivos', 'Buscar en internet', 'Usar skills'],
+      cannot: ['Ejecutar comandos', 'Delegar en otros agentes'],
+      tools: ['Read', 'Grep', 'Glob', 'LSP', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TodoWrite'], maxTurns: 40,
+    },
+    {
+      id: 'superagente', emoji: '⚡', label: 'Superagente', tagline: 'Acceso completo', risk: 'alto',
+      what: 'Puede usar TODO: comandos, archivos, internet, otros agentes y todos tus conectores, sin límite de pasos. Para quien sabe lo que hace y en entornos de confianza.',
+      can: ['Ejecutar comandos', 'Crear, modificar y borrar archivos', 'Salir a internet', 'Delegar en otros agentes', 'Usar todos tus conectores'],
+      cannot: [],
+      tools: null, maxTurns: null,
+    },
+  ];
+  // Cuándo pide permiso un Superagente. bypassPermissions = "sin frenos": el estudio pide confirmación explícita.
+  const SUPER_MODES = [
+    { id: 'default', label: 'Pide permiso para lo delicado', what: 'Puede todo, pero te pregunta antes de editar, ejecutar o enviar algo. Recomendado.', risk: 'alto' },
+    { id: 'acceptEdits', label: 'Edita archivos sin preguntar', what: 'Cambia archivos sin pedir permiso cada vez; los comandos siguen preguntando.', risk: 'alto' },
+    { id: 'bypassPermissions', label: 'Sin frenos', what: 'No pregunta nada: puede borrar, instalar, enviar o publicar sin avisarte. Solo en una máquina o carpeta aislada y de confianza.', risk: 'maximo' },
+  ];
+  const RISKY_MODES = ['bypassPermissions', 'auto', 'acceptEdits'];
+  function powerLevel(id) { return POWER_LEVELS.filter(function (l) { return l.id === id; })[0] || null; }
+
+  /** Qué nivel describe esta configuración: 'podado' | 'moderado' | 'superagente' | 'personalizado'. */
+  function powerLevelOf(fm) {
+    fm = fm || {};
+    const deny = parseToolList(fm.disallowedTools);
+    if (fm.tools === undefined || fm.tools === null) {
+      return deny.length ? 'personalizado' : 'superagente';
+    }
+    const builtins = parseToolList(fm.tools).filter(function (e) { return e.indexOf('mcp__') !== 0; });
+    if (RISKY_MODES.indexOf(fm.permissionMode) !== -1) return 'personalizado';
+    if (deny.some(function (e) { return e.indexOf('mcp__') !== 0 && builtins.indexOf(e) !== -1; })) return 'personalizado';
+    const same = function (a, b) { return a.length === b.length && a.every(function (x) { return b.indexOf(x) !== -1; }); };
+    for (let i = 0; i < POWER_LEVELS.length; i++) {
+      const l = POWER_LEVELS[i];
+      if (l.tools && same(builtins, l.tools)) return l.id;
+    }
+    return 'personalizado';
+  }
+
+  /**
+   * Devuelve una copia del frontmatter con el nivel aplicado. Conserva todo lo demás (nombre, modelo, memoria…)
+   * y los conectores (mcp__…) que ya estaban permitidos o bloqueados.
+   * opts.permissionMode (solo Superagente): 'default' | 'acceptEdits' | 'bypassPermissions'.
+   */
+  function applyPowerLevel(fm, id, opts) {
+    const level = powerLevel(id);
+    if (!level) throw new Error('Nivel desconocido: ' + id);
+    opts = opts || {};
+    const out = Object.assign({}, fm || {});
+    const isMcp = function (e) { return e.indexOf('mcp__') === 0; };
+    const mcpAllowed = out.tools === undefined || out.tools === null ? [] : parseToolList(out.tools).filter(isMcp);
+    if (out.mcpServers) mcpNames(out).forEach(function (n) { const p = mcpToolPattern(n); if (mcpAllowed.indexOf(p) === -1) mcpAllowed.push(p); });
+    const deny = parseToolList(out.disallowedTools);
+    if (level.tools) {
+      out.tools = level.tools.concat(mcpAllowed);
+      const keep = deny.filter(function (e) { return level.tools.indexOf(toolBase(e)) === -1; });
+      if (keep.length) out.disallowedTools = keep; else delete out.disallowedTools;
+      if (RISKY_MODES.indexOf(out.permissionMode) !== -1) delete out.permissionMode;
+      out.maxTurns = level.maxTurns;
+    } else {
+      delete out.tools;
+      delete out.disallowedTools;
+      delete out.maxTurns;
+      const mode = opts.permissionMode || 'default';
+      if (!SUPER_MODES.some(function (m) { return m.id === mode; })) throw new Error('Modo de permisos no válido para Superagente: ' + mode);
+      if (mode === 'default') delete out.permissionMode; else out.permissionMode = mode;
+    }
+    return out;
+  }
+
   function slugify(text) {
     return String(text == null ? '' : text)
       .normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -1552,8 +1639,8 @@
   }
 
   // ───────────────────────── Resumen de acceso y riesgo ─────────────────────────
-  const RISK_RANK = { bajo: 0, medio: 1, alto: 2 };
-  const RISK_LABEL = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto' };
+  const RISK_RANK = { bajo: 0, medio: 1, alto: 2, maximo: 3 };
+  const RISK_LABEL = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto', maximo: 'Máximo' };
 
   /** Traduce la configuración a "qué puede / qué no puede" en lenguaje simple, con un nivel de riesgo. */
   function summarizeAccess(fm) {
@@ -1588,7 +1675,12 @@
     can.forEach(function (c) { bump(c.risk); });
     if (inherit) { bump('alto'); notes.push({ tone: 'bad', text: 'No se limitó la lista de herramientas: hereda todas, incluidos comandos y conectores.' }); }
     const mode = fm.permissionMode;
-    if (mode === 'bypassPermissions') { bump('alto'); notes.push({ tone: 'bad', text: 'Actúa sin pedir confirmación (modo sin controles).' }); }
+    if (mode === 'bypassPermissions') {
+      bump(inherit || catOn('shell') ? 'maximo' : 'alto');
+      notes.push({ tone: 'bad', text: inherit || catOn('shell')
+        ? 'Superagente sin frenos: puede ejecutar comandos, borrar, instalar o enviar cosas sin preguntarte. Usalo solo en una máquina o carpeta aislada.'
+        : 'Actúa sin pedir confirmación (modo sin controles).' });
+    }
     else if (mode === 'auto') { bump('medio'); notes.push({ tone: 'warn', text: 'Un revisor automático aprueba sus acciones en lugar de preguntarte.' }); }
     else if (mode === 'acceptEdits') { bump('medio'); notes.push({ tone: 'warn', text: 'Acepta cambios de archivos sin preguntar cada vez.' }); }
     else if (mode === 'dontAsk') notes.push({ tone: 'good', text: 'Rechaza automáticamente todo lo que pediría permiso.' });
@@ -1610,7 +1702,7 @@
       { ok: mode !== 'bypassPermissions', text: 'Pide confirmación (sin modo "sin controles")' },
       { ok: fm.maxTurns !== undefined && fm.maxTurns !== null, text: 'Tiene un límite de pasos' },
     ];
-    return { level: level, can: can, cannot: cannot, notes: notes, checklist: checklist };
+    return { level: level, power: powerLevelOf(fm), can: can, cannot: cannot, notes: notes, checklist: checklist };
   }
 
   /** Ficha en texto plano para que TI / Compliance apruebe el agente antes de habilitarlo. */
@@ -1622,6 +1714,8 @@
     lines.push('');
     if (fm.description) lines.push('**Para qué sirve:** ' + String(fm.description).trim(), '');
     lines.push('**Dónde se guarda:** ' + agentPath(fm.name, (opts && opts.scope) || 'project'));
+    const pl = powerLevel(sum.power);
+    lines.push('**Nivel de poder:** ' + (pl ? pl.emoji + ' ' + pl.label + ' (' + pl.tagline.toLowerCase() + ')' : 'Personalizado'));
     lines.push('**Nivel de riesgo:** ' + RISK_LABEL[sum.level]);
     lines.push('', '## Puede');
     sum.can.forEach(function (c) { lines.push('- ' + c.text); });
@@ -1637,6 +1731,54 @@
     }
     lines.push('', '_Generado con la Fábrica de agentes. Recomendamos que una persona lo revise antes de habilitarlo._');
     return lines.join('\n') + '\n';
+  }
+
+  // ───────────────────────── Mis agentes: los que ya existen en la cuenta ─────────────────────────
+  const SECRET_RE = /(api[_-]?key|token|secret|password|passwd|bearer|authorization)/i;
+  /** ¿El frontmatter trae algo que parezca una clave? (conectores definidos a mano con env/headers, o valores con nombres sensibles) */
+  function hasSecrets(fm) {
+    fm = fm || {};
+    const inline = Array.isArray(fm.mcpServers) ? fm.mcpServers.filter(isObj) : [];
+    if (inline.some(function (o) { return Object.keys(o).some(function (k) { const c = o[k]; return isObj(c) && (c.env || c.headers); }); })) return true;
+    let found = false;
+    (function walk(v, key) {
+      if (found) return;
+      if (isObj(v)) Object.keys(v).forEach(function (k) { walk(v[k], k); });
+      else if (Array.isArray(v)) v.forEach(function (x) { walk(x, key); });
+      else if (typeof v === 'string' && ((key && SECRET_RE.test(key)) || /\b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{12,}/.test(v))) found = true;
+    })(fm, '');
+    return found;
+  }
+
+  /**
+   * Ficha de un agente existente para la lista "Mis agentes": quién es, dónde está, nivel de poder y riesgo.
+   * meta: { scope: 'user'|'project', file: 'x.md', path: ruta para mostrar, abs?: ruta absoluta }.
+   * opts.redact: no incluye el contenido si parece tener claves (para publicar la página fuera de la máquina).
+   */
+  function agentEntry(text, meta, opts) {
+    meta = meta || {}; opts = opts || {};
+    const parsed = parseAgentFile(text);
+    const fm = parsed.frontmatter;
+    const e = { scope: meta.scope || 'project', file: meta.file || '', path: meta.path || meta.file || '' };
+    if (meta.abs) e.abs = meta.abs;
+    if (!fm) {
+      e.name = String(meta.file || '').replace(/\.md$/i, '');
+      e.broken = true;
+      e.problem = parsed.issues.map(function (i) { return i.message; }).join(' ') || 'No se pudo leer el encabezado.';
+      e.content = text;
+      return e;
+    }
+    e.name = typeof fm.name === 'string' && fm.name ? fm.name : String(meta.file || '').replace(/\.md$/i, '');
+    if (typeof fm.description === 'string') e.description = fm.description.trim();
+    if (COLORS.indexOf(fm.color) !== -1) e.color = fm.color;
+    const sum = summarizeAccess(fm);
+    e.power = sum.power; e.risk = sum.level;
+    const diags = validate({ frontmatter: fm, body: parsed.body }, { scope: e.scope });
+    e.errors = diags.filter(function (d) { return d.level === 'error'; }).length;
+    e.warnings = diags.filter(function (d) { return d.level === 'warn'; }).length;
+    if (opts.redact && hasSecrets(fm)) e.locked = true;
+    else e.content = text;
+    return e;
   }
 
   // ───────────────────────── Armar el agente desde una descripción en lenguaje natural ─────────────────────────
@@ -1824,6 +1966,9 @@
     { id: 'sesion', term: 'Sesión', match: ['sesión', 'sesiones'],
       plain: 'Una conversación abierta con Claude Code, desde que la abrís hasta que la cerrás.',
       implica: 'Lo que vive "solo en la sesión" se pierde al cerrarla; lo que se guarda en un archivo queda para la próxima.' },
+    { id: 'nivel-poder', term: 'Nivel de poder (Podado · Moderado · Superagente)', match: ['niveles? de poder', 'superagentes?'],
+      plain: 'Un atajo que fija de una vez qué puede usar el agente: Podado solo mira, Moderado lee y escribe archivos y busca en internet, Superagente puede usar todo.',
+      implica: 'Cuanto más poder, más puede hacer solo y más grande es el daño si se equivoca. Un Superagente "sin frenos" ni siquiera te pregunta antes de actuar.' },
     { id: 'claude-code', term: 'Claude Code', match: ['Claude Code'],
       plain: 'La versión de Claude que trabaja sobre tus archivos y tu computadora (desde la terminal, el escritorio o la web). Es donde viven estos agentes.',
       implica: 'Los agentes que armás acá se usan desde Claude Code. En el chat común de claude.ai no aparecen como agentes.' },
@@ -2206,5 +2351,13 @@
     parseMcpInventory: parseMcpInventory,
     summarizeAccess: summarizeAccess,
     accessCard: accessCard,
+    POWER_LEVELS: POWER_LEVELS,
+    SUPER_MODES: SUPER_MODES,
+    RISK_RANK: RISK_RANK,
+    powerLevel: powerLevel,
+    powerLevelOf: powerLevelOf,
+    applyPowerLevel: applyPowerLevel,
+    hasSecrets: hasSecrets,
+    agentEntry: agentEntry,
   };
 });

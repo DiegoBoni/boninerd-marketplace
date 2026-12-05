@@ -3,6 +3,18 @@
 Todos los cambios de los plugins de este marketplace. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 Las versiones son por plugin: cada entrada indica a cuál corresponde.
 
+## [Sin publicar]
+
+### agent-builder
+
+#### Agregado
+- **Niveles de poder** en "Qué puede y qué no puede tocar": 🌱 Podado (solo mira), ⚖️ Moderado (archivos e internet, sin comandos) y ⚡ Superagente (acceso completo, sin límite de pasos). Cada uno muestra qué puede, qué no y su riesgo; si los permisos se tocan a mano queda como "Personalizado".
+- Superagente con tres modos: pide permiso para lo delicado (por defecto), edita archivos sin preguntar, o **sin frenos** (`bypassPermissions`), que pide una confirmación explícita.
+- Nuevo nivel de riesgo **máximo** (acceso completo o comandos + sin frenos), en el resumen, la ficha de aprobación (que ahora también dice el nivel de poder) y un aviso nuevo del validador (`superagent-unbounded`).
+- **Mis agentes**: lista los agentes de la cuenta (`~/.claude/agents`, `.claude/agents` del proyecto y los de plugins instalados o sincronizados) con nivel de poder, riesgo y errores. "Ver y editar" los carga en el estudio con una barra de edición; "Guardar cambios" reemplaza el archivo dejando una copia `.bak`, directo desde el navegador (Chrome o Edge, eligiendo la carpeta) o con un comando de terminal / texto para Claude. Los de plugins se ven y se copian como agente propio.
+- `scripts/list-agents.js` (con `--json`, `--redact`, `--no-plugins`). `open-studio.js` y `make-artifact.js` cargan la lista (`--no-agents` para no hacerlo); en el artefacto va sin rutas de la máquina y sin el contenido de agentes que parecen tener claves.
+- 6 tests nuevos (100 en total).
+
 ## [1.0.1] - 2026-12-04
 
 ### agent-builder

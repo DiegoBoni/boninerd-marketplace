@@ -1,6 +1,6 @@
 ---
 name: "agent-builder"
-description: "Crea subagentes de Claude Code completos (archivos .md con frontmatter YAML de los 19 campos oficiales) con un estudio visual en HTML pensado para equipos de empresa y gente no técnica: plantillas por área (legal, finanzas, soporte…), permisos en lenguaje simple con nivel de riesgo, lista de herramientas bloqueadas con casillas, conectores MCP del usuario, asistencia de Claude para redactar, ficha de aprobación y una carita pixel-art con el color del agente. Incluye validador contra la doc oficial. Usar cuando pidan crear, diseñar, armar, revisar, mejorar, aprobar o validar un agente / subagente / sub-agent, \"un agente que haga X\", el bloque YAML o frontmatter de un agente, o ver y configurar un agente gráficamente. Also use to create, edit or validate Claude Code subagents (.claude/agents/*.md), build an agent from a role description, or open the visual agent studio."
+description: "Crea subagentes de Claude Code completos (.md con los 19 campos oficiales del frontmatter) con un estudio visual para equipos de empresa y gente no técnica: plantillas por área, niveles de poder (Podado, Moderado, Superagente con acceso completo), permisos en lenguaje simple con su riesgo, conectores MCP, asistencia de Claude para redactar, ficha de aprobación, validador contra la doc oficial y \"Mis agentes\" para ver y editar los que ya tiene la cuenta. Usar cuando pidan crear, diseñar, armar, revisar, mejorar, aprobar o validar un agente / subagente, \"un agente que haga X\", un superagente o agente con acceso completo, ver, listar o editar sus agentes, el frontmatter de un agente, o abrir la fábrica de agentes. Also use to create, edit, list or validate Claude Code subagents (.claude/agents/*.md) or open the visual agent studio."
 ---
 
 # agent-builder — creador de subagentes completos
@@ -27,6 +27,9 @@ instalar un archivo puntual, **no hagas preguntas**: creá y abrí la Fábrica d
    ```
 2. **Publicala como artefacto** con la herramienta de artefactos de la sesión (publicar desde archivo), título **"Fábrica de agentes"**,
    y declará las capacidades `{ "downloads": {}, "sample": {}, "dictation": {} }` (descargar plugins, armar con Claude, dictar).
+   El script también carga **Mis agentes** (los de `~/.claude/agents`, `.claude/agents` de la carpeta de trabajo y los de plugins):
+   sin rutas de la máquina y sin el contenido de los que parecen tener claves. Pasá `--cwd <proyecto>` si el proyecto no es la carpeta actual,
+   y `--no-agents` si el usuario no quiere que sus agentes vayan en la página.
    Si el usuario ya tiene un artefacto "Fábrica de agentes", republicá ese (misma URL) en vez de crear otro.
 3. Respondé en **una o dos líneas**: que está abierta y que puede empezar contándole qué agente quiere (escrito o dictado).
    Nada de explicar campos ni hacer preguntas.
@@ -39,6 +42,8 @@ los conectores de la máquina). Sin Node: abrir `<skill>/studio/agent-studio.htm
 | El usuario… | Modo |
 |---|---|
 | Dice que lo armemos por chat, o pasa un rol y pide el `.md` directamente | **Conversacional** (abajo) |
+| Quiere ver qué agentes tiene, o editar uno | **Mis agentes**: `node <skill>/scripts/list-agents.js` (nivel de poder, riesgo y errores de cada uno). Para editar: abrí la Fábrica (los trae cargados, botón "Mis agentes") o hacelo por chat: leé el archivo, proponé el cambio, hacé una copia `<archivo>.bak`, escribilo y validalo. Los agentes de plugins no se editan en su lugar (el plugin los pisa al actualizarse): ofrecé una copia en `~/.claude/agents/`. |
+| Pide un nivel de poder ("hacelo superagente", "dejalo podado") | `AgentSpec.applyPowerLevel(fm, 'podado'|'moderado'|'superagente', { permissionMode })` y validá. "Sin frenos" (`bypassPermissions`) solo si lo pide en forma explícita y después de confirmar que entiende el riesgo. |
 | Ya tiene un agente y quiere revisarlo | **Validar**: `node <skill>/scripts/validate-agent.js <archivo.md | carpeta>` y explicar cada hallazgo |
 | Necesita que TI / Compliance lo apruebe | **Ficha**: `node <skill>/scripts/validate-agent.js <archivo.md> --card [--scope user|project|managed]` (riesgo, qué puede y qué no, controles) |
 | Quiere el agente como plugin para Cowork | `node <skill>/scripts/make-plugin.js <agente.md>` (ver más abajo) |
@@ -57,6 +62,7 @@ validalo y escribilo donde corresponda sin rehacer las decisiones.
    - `name` kebab-case, único. `description` = *qué hace + cuándo usarlo* (+ "use proactively" si debe delegarse sola).
    - `tools`: **mínimo privilegio**. Omitirlo = hereda TODO. Revisores → `Read, Grep, Glob` (+`Bash` sabiendo que puede escribir).
    - **Conectores (MCP)**: corré `node <skill>/scripts/list-mcp.js` para ver cuáles tiene el usuario (solo nombres y tipos; `--with-cli` suma plugins y conectores de claude.ai). Se declaran en `mcpServers` **y** se habilitan en `tools` con `mcp__<servidor>__*` (los nombres se normalizan: `claude.ai Gmail` → `mcp__claude_ai_Gmail__*`). Ese patrón habilita **todas** las acciones del servidor: para dejarlo en solo lectura, bloqueá las de escritura en `disallowedTools` (ej. `mcp__claude_ai_Gmail__send_message`).
+   - **Niveles de poder** (`POWER_LEVELS`): 🌱 Podado = `Read, Grep, Glob` + `maxTurns: 20`; ⚖️ Moderado = archivos, internet y skills, sin `Bash` ni `Agent`, `maxTurns: 40`; ⚡ Superagente = sin `tools` (hereda todo, conectores incluidos), sin `disallowedTools` ni `maxTurns`. Usalos como punto de partida y explicá cuál quedó (`powerLevelOf`; si no coincide, "Personalizado"). Un Superagente puede ir con `acceptEdits` o "sin frenos" (`bypassPermissions`, riesgo **máximo**): esto último solo con pedido explícito y confirmación.
    - Con empresas / personas no técnicas: arrancá limitado (`tools: Read, Grep, Glob`, `maxTurns` definido, nunca `bypassPermissions`) y sumá cada permiso con una frase que explique qué cambia. El vocabulario simple y los niveles de riesgo están en `scripts/agent-spec.js` (`PLAIN`, `TOOL_PLAIN`, `summarizeAccess`).
    - `model`/`effort`: `haiku` para tareas baratas y mecánicas, `sonnet` por defecto, `opus`/`fable` para razonamiento difícil; `effort` solo si hay motivo.
    - `permissionMode`, `maxTurns`, `isolation: worktree` (agentes que editan en paralelo), `memory` (si debe aprender entre sesiones), `skills`, `mcpServers`, `hooks` (para bloquear lo que `tools` no alcanza), `color`.
@@ -88,6 +94,8 @@ skill; `--agent <archivo.md>` edita uno existente; `--with-cli` suma plugins y c
 
 - **"Contale qué agente querés"** (primera sección): la persona escribe o **dicta** en lenguaje natural qué tiene que hacer el agente y qué no, y Claude arma toda la configuración (`AgentSpec.describePrompt` → `sample.json` → `AgentSpec.configFromDescription`, que valida nombres, herramientas y conectores, y nunca deja `bypassPermissions`/`auto`). Muestra el riesgo, lo que supuso y hasta 3 preguntas para confirmar; se puede deshacer. Dictado: capacidad `dictation` dentro de Claude; en el HTML suelto, el reconocimiento de voz de Chrome; si no hay, se escribe. Sin `sample` (HTML suelto): copiar el pedido → pegar el JSON de respuesta. En el modo conversacional, el mismo pedido sirve para armar el agente a partir de lo que cuente el usuario.
 - **Plantillas** por área de la empresa (RR. HH., Legal, Atención al cliente, Finanzas, Marketing, Seguridad) y técnicas, cada una con su nivel de riesgo.
+- **Niveles de poder** (primer paso de "Qué puede y qué no puede tocar"): tres tarjetas, 🌱 Podado / ⚖️ Moderado / ⚡ Superagente, con qué puede, qué no y su riesgo. Aplicar uno cambia herramientas, bloqueadas, límite de pasos y modo de permisos (conserva los conectores); tocar permisos a mano lo deja en "Personalizado". El Superagente elige cuándo pide permiso; "Sin frenos" se activa solo tras tildar "Entiendo…" y el resumen lo marca con riesgo **máximo**.
+- **Mis agentes** (botón arriba): lista los agentes de la cuenta que trajo `open-studio.js` / `make-artifact.js` (`list-agents.js`), agrupados en míos / del proyecto / de plugins, con nivel de poder, riesgo y errores. En Chrome o Edge fuera del visor también se puede **abrir la carpeta** y guardar ahí mismo. "Ver y editar" carga el agente con una **barra de edición** (avisa si hay cambios sin guardar); "Guardar cambios" escribe `<archivo>.bak` y después reemplaza el archivo, o si la página no puede escribir, da el comando de terminal (Mac/Linux y PowerShell) y el texto para Claude. Los de plugins: "Ver / hacer una copia" (queda como agente del usuario). Los que tienen claves se muestran sin contenido. Cargar otra cosa (plantilla, en blanco, importar) deja de editar para no pisar el archivo con otro agente.
 - **Secciones en criollo**: Quién es · Qué tiene que hacer · Qué puede y qué no puede tocar · Conectores · Calidad, costo y memoria · **Ajustes avanzados**.
 - **Permitidas** (chips por grupo; botones Todas / Solo lectura / Ninguna; con "Todo lo disponible" todas aparecen tildadas y destildar una la **bloquea** sin perder el resto) y **bloqueadas** (lista con casillas, por grupo y herramienta). Una herramienta no puede estar en ambas: marcar una la saca de la otra.
 - **Conectores (MCP)**: "Traer mis conectores" (pegar `claude mcp list` o un `.mcp.json`), o precargados por `open-studio.js`. Elegir uno lo agrega a `mcpServers` y a `tools` (`mcp__x__*`).
@@ -117,6 +125,7 @@ SKILL.md                      este archivo
 scripts/agent-spec.js         fuente de verdad: campos, reglas, parser/emisor YAML, validación, presets (UMD: Node + navegador)
 scripts/validate-agent.js     CLI de validación (archivo o carpeta, --json, --strict, --scope) y ficha de aprobación (--card)
 scripts/list-mcp.js           lista los servidores MCP del usuario (solo nombre/tipo/origen; nunca secretos)
+scripts/list-agents.js        lista los agentes de la cuenta (usuario, proyecto, plugins) con nivel de poder y riesgo (--json, --redact)
 scripts/open-studio.js        abre el estudio con los conectores del usuario y (opcional) un agente ya cargados
 scripts/build-studio.js       arma studio/agent-studio.html inyectando agent-spec.js
 scripts/make-plugin.js        empaqueta un agente como plugin .zip para Cowork / Claude Code
@@ -130,7 +139,8 @@ tests/agent-builder.test.js   node --test (parser, validador, plantillas, CLI, b
 
 ## Trampas que conviene advertir al usuario
 
-- **Omitir `tools` ≠ sin herramientas**: hereda todas, incluidas las MCP.
+- **Omitir `tools` ≠ sin herramientas**: hereda todas, incluidas las MCP. Eso es exactamente un Superagente: que sea a propósito.
+- **Editar un agente de plugin no dura**: el plugin lo pisa al actualizarse. Hacé una copia en `~/.claude/agents/` (se llama sin el prefijo del plugin).
 - **Un conector habilitado lo está entero**: `mcp__github__*` incluye también las acciones que escriben o borran. Bloqueá las puntuales en `disallowedTools`.
 - **Bloquear una sola herramienta no cierra la categoría**: bloquear `Bash` deja `PowerShell` y `Monitor`. La lista con casillas del estudio permite bloquear el grupo entero.
 - Para el nombre de un conector "de claude.ai" o de un plugin, el nombre real puede diferir del que muestra la interfaz: `list-mcp.js --with-cli` usa el que resuelve Claude Code.

@@ -2,9 +2,10 @@
 /*
  * open-studio.js — genera una copia del estudio visual con TUS datos ya cargados y (opcional) la abre.
  *
- *   node open-studio.js [--agent <archivo.md>] [--out <archivo.html>] [--open] [--no-mcp] [--with-cli] [--cwd <carpeta>]
+ *   node open-studio.js [--agent <archivo.md>] [--out <archivo.html>] [--open] [--no-mcp] [--no-agents] [--with-cli] [--cwd <carpeta>]
  *
  *   • Trae tus servidores MCP (nombre, tipo y origen; sin secretos) para elegirlos con un click. Ver list-mcp.js.
+ *   • Trae tus agentes (~/.claude/agents y .claude/agents) para verlos y editarlos en "Mis agentes". Ver list-agents.js.
  *   • --agent carga un agente existente para editarlo en pantalla.
  *   • --out por defecto: <carpeta temporal>/agent-builder/agent-studio.html. Esa copia queda fuera de la skill.
  */
@@ -15,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { collect } = require('./list-mcp.js');
+const listAgents = require('./list-agents.js');
 
 const STUDIO = path.join(__dirname, '..', 'studio', 'agent-studio.html');
 const ANCHOR = '<noscript>Este taller necesita JavaScript.</noscript>';
@@ -31,6 +33,10 @@ function buildCopy(opts) {
   if (!opts.noMcp) {
     const inv = collect({ cwd: opts.cwd, withCli: opts.withCli });
     extra += '\n<script type="application/json" id="mcp-inventory">' + jsonForScript(inv) + '</script>';
+  }
+  if (!opts.noAgents) {
+    const agents = listAgents.collect({ cwd: opts.cwd, home: opts.home });
+    extra += '\n<script type="application/json" id="agents-inventory">' + jsonForScript(agents) + '</script>';
   }
   if (opts.agentFile) {
     extra += '\n<script type="application/json" id="agent-initial">' + jsonForScript(fs.readFileSync(opts.agentFile, 'utf8')) + '</script>';
@@ -56,7 +62,7 @@ function main(argv) {
   const agentFile = value('--agent');
   if (agentFile && !fs.existsSync(agentFile)) { console.error('No existe: ' + agentFile); return 2; }
 
-  const html = buildCopy({ noMcp: flag('--no-mcp'), withCli: flag('--with-cli'), cwd: value('--cwd'), agentFile: agentFile });
+  const html = buildCopy({ noMcp: flag('--no-mcp'), noAgents: flag('--no-agents'), withCli: flag('--with-cli'), cwd: value('--cwd'), agentFile: agentFile });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, html);
   console.log('Estudio listo: ' + out);
