@@ -885,3 +885,31 @@ test('mis agentes: el estudio trae la lista, la barra de edición y guarda con c
   // cargar otra cosa (plantilla, en blanco, importar) deja de editar: no se pisa un archivo con otro agente
   assert.match(src, /function loadState\(next, msg\) \{\n  if \(editing\) stopEditing\(\);/);
 });
+
+test('Cowork: make-plugin --cowork deja <plugin>.plugin en la carpeta de salida y el pedido para el chat lo arma', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-cowork-'));
+  const md = path.join(tmp, 'ruben.md');
+  fs.writeFileSync(md, Spec.emitAgentFile({ frontmatter: { name: 'ruben', description: 'Responde políticas.', tools: 'Read' }, body: 'Sos Ruben.\n' }));
+  const outputs = path.join(tmp, 'outputs'); fs.mkdirSync(outputs);
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'make-plugin.js'), md, '--cowork', '--name', 'politicas', '--out', outputs], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const file = path.join(outputs, 'politicas.plugin');
+  assert.ok(fs.existsSync(file), 'se llama como el plugin y termina en .plugin');
+  const zip = fs.readFileSync(file);
+  assert.strictEqual(zip.readUInt32LE(0), 0x04034b50);
+  assert.ok(zip.includes(Buffer.from('.claude-plugin/plugin.json')) && zip.includes(Buffer.from('agents/ruben.md')), 'raíz del zip = raíz del plugin');
+  // sin --cowork sigue siendo .zip
+  const r2 = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'make-plugin.js'), md, '--out', outputs], { encoding: 'utf8' });
+  assert.strictEqual(r2.status, 0, r2.stderr);
+  assert.ok(fs.existsSync(path.join(outputs, 'ruben.zip')));
+  const text = fs.readFileSync(md, 'utf8');
+  fs.rmSync(tmp, { recursive: true, force: true });
+
+  const p = Spec.coworkInstallPrompt(text, { pluginName: 'politicas', author: 'Ana "x" $(rm)', command: false });
+  assert.match(p, /make-plugin\.js ruben\.md --name politicas --author "Ana x \(rm\)" --no-command --cowork --out/);
+  assert.match(p, /```md\n---\nname: ruben/);
+  // el estudio tiene el botón y usa el mismo pedido
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.match(src, /'Instalar en Cowork'/);
+  assert.match(src, /S\.coworkInstallPrompt\(lastMd/);
+});

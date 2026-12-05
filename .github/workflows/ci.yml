@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,6 +26,32 @@ jobs:
             if (p.version && pj.version!==p.version) throw new Error(`versión distinta en ${p.name}: ${pj.version} vs ${p.version}`);
             console.log("ok", p.name, pj.version);
           }'
+      - name: Versión nueva si cambió un plugin
+        # Sin subir la versión, el cambio no le llega a nadie (Claude actualiza por el número de versión)
+        # y no se publica la Release. Los README no cuentan.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node -e '
+          const fs=require("fs"),{execSync}=require("child_process");
+          const base=process.env.BASE, sh=(c)=>execSync(c,{encoding:"utf8"});
+          const changelog=fs.readFileSync("CHANGELOG.md","utf8");
+          let fail=false;
+          for (const p of JSON.parse(fs.readFileSync(".claude-plugin/marketplace.json")).plugins) {
+            const pj=p.source+"/.claude-plugin/plugin.json";
+            const now=JSON.parse(fs.readFileSync(pj)).version;
+            let before=null; try { before=JSON.parse(sh(`git show ${base}:${pj}`)).version; } catch (e) { /* plugin nuevo */ }
+            const changed=sh(`git diff --name-only ${base} HEAD -- ${p.source}`).split("\n").filter(f=>f && !/(^|\/)README\.md$/.test(f) && !f.endsWith("plugin.json"));
+            if (changed.length && before && now===before) {
+              console.log(`::error::${p.name} cambió (${changed.length} archivo/s) pero sigue en ${now}. Corré scripts/bump-version.sh <versión nueva> ${p.name} y commitealo: al mergear se publica solo.`);
+              fail=true;
+            } else if (now!==before && !changelog.includes(`## [${now}]`)) {
+              console.log(`::error::${p.name} pasa a ${now} pero falta "## [${now}]" en CHANGELOG.md (scripts/bump-version.sh lo arma desde "## [Sin publicar]").`);
+              fail=true;
+            } else console.log("ok", p.name, before, "->", now, changed.length ? "(con cambios)" : "(sin cambios)");
+          }
+          if (fail) process.exit(1);'
       - name: Tests de agent-builder
         working-directory: plugins/agent-builder/skills/agent-builder
         run: node --test tests/agent-builder.test.js

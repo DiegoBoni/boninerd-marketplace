@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /*
- * make-plugin.js — empaqueta un agente como plugin (.zip) para Cowork y Claude Code.
+ * make-plugin.js — empaqueta un agente como plugin (.zip o .plugin) para Cowork y Claude Code.
  *
  *   node make-plugin.js <agente.md> [--name <plugin>] [--display "Nombre visible"] [--author "Nombre"]
- *                       [--no-command] [--out <archivo.zip>]
+ *                       [--no-command] [--cowork] [--out <archivo o carpeta>]
  *
- *   • Cowork: Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip.
+ *   • --cowork  arma <plugin>.plugin: dejalo en la carpeta de salida (outputs) de una sesión de Cowork y el chat
+ *     muestra el plugin con el botón para instalarlo. Ej.: --cowork --out <carpeta outputs>
+ *   • --out     archivo, o carpeta donde dejarlo (se arma primero en una carpeta temporal y después se copia).
+ *   • Cowork a mano: Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip.
  *   • Claude Code: descomprimilo y corré  claude --plugin-dir <carpeta>  (o publicalo en un marketplace).
  *   • --no-command  no incluye /<plugin>:principal (el comando que lo pone como asistente principal).
  *   • Para que sea SIEMPRE el principal en Claude Code: claude --agent <plugin>:<agente>, o "agent" en tu .claude/settings.json
@@ -13,14 +16,15 @@
  */
 'use strict';
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const S = require('./agent-spec.js');
 
 function main(argv) {
   const flag = (n) => argv.indexOf(n) !== -1;
   const value = (n) => { const i = argv.indexOf(n); return i === -1 ? undefined : argv[i + 1]; };
-  const file = argv.find((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--') && !['--no-command'].includes(argv[i - 1])));
-  if (!file || !fs.existsSync(file)) { console.error('Uso: node make-plugin.js <agente.md> [--name x] [--no-command] [--out x.zip]'); return 2; }
+  const file = argv.find((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--') && !['--no-command', '--cowork'].includes(argv[i - 1])));
+  if (!file || !fs.existsSync(file)) { console.error('Uso: node make-plugin.js <agente.md> [--name x] [--no-command] [--cowork] [--out archivo|carpeta]'); return 2; }
   const parsed = S.parseAgentFile(fs.readFileSync(file, 'utf8'));
   if (!parsed.frontmatter || !parsed.frontmatter.name) { console.error('El archivo no tiene un agente válido (falta name).'); return 2; }
   const res = S.pluginFiles(parsed, {
@@ -29,9 +33,18 @@ function main(argv) {
     command: !flag('--no-command')
   });
   if (res.issues.length) { console.error('Nombre del plugin: ' + res.issues.join(' ')); return 2; }
-  const out = path.resolve(value('--out') || (JSON.parse(res.files['.claude-plugin/plugin.json']).name + '.zip'));
-  fs.writeFileSync(out, Buffer.from(S.zipFiles(res.files)));
+  const cowork = flag('--cowork');
+  const fileName = JSON.parse(res.files['.claude-plugin/plugin.json']).name + (cowork ? '.plugin' : '.zip');
+  let out = path.resolve(value('--out') || fileName);
+  try { if (fs.statSync(out).isDirectory()) out = path.join(out, fileName); } catch (e) { /* no existe: es el archivo */ }
+  // Primero en una carpeta temporal y después se copia: escribir directo en la carpeta de salida de Cowork puede fallar.
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'make-plugin-')), fileName);
+  fs.writeFileSync(tmp, Buffer.from(S.zipFiles(res.files)));
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.copyFileSync(tmp, out);
+  try { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); } catch (e) { /* */ }
   console.log('Plugin listo: ' + out);
+  if (cowork) console.log('En Cowork: si este archivo quedó en la carpeta de salida (outputs), el chat lo muestra con el botón para instalarlo.');
   Object.keys(res.files).forEach((f) => console.log('  · ' + f));
   if (res.dropped.length) console.log('Se sacaron (los plugins los ignoran): ' + res.dropped.join(', '));
   console.log('Usarlo como subagente: @agent-' + res.agentRef + (res.files['commands/principal.md'] ? '  ·  como asistente principal: ' + res.commandRef : ''));
