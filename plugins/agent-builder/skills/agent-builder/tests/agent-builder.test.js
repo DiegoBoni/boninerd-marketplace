@@ -913,3 +913,56 @@ test('Cowork: make-plugin --cowork deja <plugin>.plugin en la carpeta de salida 
   assert.match(src, /'Instalar en Cowork'/);
   assert.match(src, /S\.coworkInstallPrompt\(lastMd/);
 });
+
+test('plugins subidos a la cuenta: se marcan editables y update-plugin rearma el plugin completo', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-upd-'));
+  const acct = path.join(home, '.claude', 'plugins', 'synced', 'cuenta');
+  const mk = (dir, name, version, agents, kind) => {
+    fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, version, author: { name: 'Ana' } }));
+    Object.keys(agents).forEach((f) => fs.writeFileSync(path.join(dir, 'agents', f), agents[f]));
+    fs.writeFileSync(dir + '.meta.json', JSON.stringify({ marketplace_name: kind === 'account_uploads' ? 'My Uploads' : 'Otro', marketplace_kind: kind }));
+  };
+  const zucky = Spec.emitAgentFile({ frontmatter: { name: 'zucky', description: 'Community manager.', tools: 'Read' }, body: 'Sos Zucky.\n' });
+  const mine = path.join(acct, 'boninerd~g2');
+  mk(mine, 'boninerd', '1.0.0', { 'zucky.md': zucky }, 'account_uploads');
+  fs.mkdirSync(path.join(mine, 'skills', 'clips'), { recursive: true });
+  fs.writeFileSync(path.join(mine, 'skills', 'clips', 'SKILL.md'), '---\nname: clips\n---\nHace clips.\n');
+  fs.writeFileSync(path.join(mine, 'skills', 'clips', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x10]));
+  fs.mkdirSync(path.join(mine, '.in_use')); fs.writeFileSync(path.join(mine, '.in_use', '123'), '');
+  mk(path.join(acct, 'ajeno'), 'ajeno', '2.0.0', { 'kira.md': zucky.replace('name: zucky', 'name: kira') }, 'account_marketplace');
+
+  const LA = require(path.join(ROOT, 'scripts', 'list-agents.js'));
+  const inv = LA.collect({ home, cwd: home, redact: true });
+  const z = inv.agents.find((a) => a.name === 'zucky'), k = inv.agents.find((a) => a.name === 'kira');
+  assert.ok(z.uploaded && !z.readonly, 'el del plugin subido se edita');
+  assert.ok(k.readonly && !k.uploaded, 'el de otro marketplace solo se ve o copia');
+
+  const UP = require(path.join(ROOT, 'scripts', 'update-plugin.js'));
+  const edited = zucky.replace('Sos Zucky.', 'Sos Zucky, ahora más breve.');
+  const res = UP.rebuild(UP.resolvePlugin('boninerd', home, 'zucky.md').dir, 'zucky.md', edited);
+  assert.strictEqual(res.version, '1.0.1');
+  assert.strictEqual(res.files['agents/zucky.md'], edited, 'el agente va tal cual se editó');
+  assert.deepStrictEqual(Object.keys(res.files).sort(), ['.claude-plugin/plugin.json', 'agents/zucky.md', 'skills/clips/SKILL.md', 'skills/clips/logo.png'], 'no pierde lo demás y no lleva .in_use');
+  const zip = Buffer.from(Spec.zipFiles(res.files));
+  assert.ok(zip.includes(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x10])), 'los binarios van sin tocar');
+  assert.strictEqual(JSON.parse(res.files['.claude-plugin/plugin.json']).author.name, 'Ana', 'conserva el resto del plugin.json');
+  assert.throws(() => UP.rebuild(mine, 'nope.md', edited), /Tiene: zucky\.md/);
+  assert.throws(() => UP.rebuild(mine, 'zucky.md', 'sin frontmatter'), /no es un agente válido/);
+  assert.strictEqual(UP.bump('1.2.9'), '1.2.10');
+
+  // por CLI: --cowork deja boninerd.plugin en la carpeta de salida
+  const outDir = path.join(home, 'outputs'); fs.mkdirSync(outDir);
+  const from = path.join(home, 'z.md'); fs.writeFileSync(from, edited);
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'update-plugin.js'), 'boninerd', '--agent', 'zucky.md', '--from', from, '--cowork', '--out', outDir, '--home', home], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(outDir, 'boninerd.plugin')));
+  fs.rmSync(home, { recursive: true, force: true });
+
+  const p = Spec.pluginUpdatePrompt(edited, { plugin: 'boninerd', file: 'zucky.md' });
+  assert.match(p, /update-plugin\.js boninerd --agent zucky\.md --from/);
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.match(src, /if \(a\.uploaded\) \{ openPluginUpdateDialog\(\); return; \}/, 'nunca escribe en la carpeta sincronizada');
+  assert.match(src, /S\.pluginUpdatePrompt\(md/);
+});

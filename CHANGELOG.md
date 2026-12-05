@@ -15,7 +15,9 @@ Las versiones son por plugin: cada entrada indica a cuál corresponde.
 - `scripts/list-agents.js` (con `--json`, `--redact`, `--no-plugins`). `open-studio.js` y `make-artifact.js` cargan la lista (`--no-agents` para no hacerlo); en el artefacto va sin rutas de la máquina y sin el contenido de agentes que parecen tener claves.
 - **Instalar en Cowork**: botón nuevo en "Guardarlo como plugin". Copia un pedido para pegar en el chat de Cowork; Claude arma el plugin y aparece en el chat con el botón para instalarlo, sin bajar ni subir archivos. Al terminar un agente en Cowork, la skill también lo ofrece.
 - `make-plugin.js --cowork` arma `<plugin>.plugin`, y `--out` acepta una carpeta (la de salida de Cowork).
-- 7 tests nuevos (101 en total).
+- **Editar los agentes de tus plugins subidos**: en "Mis agentes", los de plugins que subiste a tu cuenta ("My Uploads", por ejemplo con "Instalar en Cowork") ya no son solo lectura. Se editan en la Fábrica y "Actualizar el plugin" le pide a Claude que lo rearme completo (sin perder sus otras skills ni agentes), con la versión nueva, para instalarlo encima. Los de plugins de otros siguen siendo para ver o copiar.
+- `scripts/update-plugin.js`: rearma un plugin con un agente editado (`--cowork` para el botón de instalar de Cowork). El `.zip` ahora acepta archivos binarios.
+- 8 tests nuevos (102 en total).
 
 ### Repositorio
 

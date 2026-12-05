@@ -2601,7 +2601,8 @@ function openCreate() {
 var myAgents = [];
 var editing = null; // { key, entry, original, baseline }
 var POWER_NAME = { podado: '🌱 Podado', moderado: '⚖️ Moderado', superagente: '⚡ Superagente', personalizado: '🛠 Personalizado' };
-var AG_GROUPS = [['user', 'Míos (en todos mis proyectos)'], ['project', 'De este proyecto'], ['plugin', 'De mis plugins (para ver o copiar)']];
+var AG_GROUPS = [['user', 'Míos (en todos mis proyectos)'], ['project', 'De este proyecto'], ['uploaded', 'De plugins que subiste a tu cuenta (se editan actualizando el plugin)'], ['plugin', 'De otros plugins (para ver o copiar)']];
+function agentGroup(a) { return a.scope === 'plugin' && a.uploaded ? 'uploaded' : a.scope; }
 function agentKey(a) { return a.scope + '|' + (a.plugin || '') + '|' + (a.abs || a.path || a.file); }
 function canPickFolder() { return !inViewerNow() && typeof window.showDirectoryPicker === 'function'; }
 function loadAgentsInventory() {
@@ -2646,7 +2647,8 @@ function agentsIntro() {
   if (!myAgents.length) return '';
   var fs = canPickFolder();
   return 'Tocá "Ver y editar" para cargarlo en el estudio: ves su nivel de poder, su riesgo y todo lo que hace, y guardás los cambios en el mismo archivo (queda una copia .bak del anterior).' +
-    (myAgents.some(function (a) { return a.scope === 'plugin'; }) ? ' Los de plugins se pueden ver y copiar como agente tuyo: el plugin los pisa cuando se actualiza.' : '') +
+    (myAgents.some(function (a) { return a.uploaded; }) ? ' Los de plugins que subiste a tu cuenta se editan acá y se guardan actualizando el plugin: Claude lo rearma completo y lo instalás encima.' : '') +
+    (myAgents.some(function (a) { return a.readonly; }) ? ' Los de otros plugins se pueden ver y copiar como agente tuyo: el plugin los pisa cuando se actualiza.' : '') +
     (fs ? '' : ' Acá la página no puede escribir en tu computadora: al guardar te doy el comando para la terminal o el texto para pedírselo a Claude.');
 }
 function renderAgents() {
@@ -2668,7 +2670,7 @@ function renderAgents() {
   var list = myAgents.filter(function (a) { return !q || [a.name, a.description, a.plugin, a.path].join(' ').toLowerCase().indexOf(q) !== -1; });
   if (!list.length) { box.append(h('p', { class: 'help' }, 'Ningún agente coincide con "' + q + '".')); return; }
   AG_GROUPS.forEach(function (g) {
-    var items = list.filter(function (a) { return a.scope === g[0]; });
+    var items = list.filter(function (a) { return agentGroup(a) === g[0]; });
     if (!items.length) return;
     box.append(h('div', { class: 'ag-group' }, h('h4', null, g[1] + ' · ' + items.length), h('ul', { class: 'ag-list' }, items.map(agentRow))));
   });
@@ -2709,8 +2711,8 @@ function editAgent(a, asCopy) {
     loadState(next, 'Copia de ' + (a.plugin ? a.plugin + ':' : '') + a.name + ': creala como agente tuyo');
     return;
   }
-  next.scope = a.scope === 'project' ? 'project' : 'user';
-  loadState(next, 'Abrí ' + a.name + ' para editarlo');
+  next.scope = a.scope === 'project' ? 'project' : (a.uploaded ? 'plugin' : 'user');
+  loadState(next, 'Abrí ' + (a.plugin ? a.plugin + ':' : '') + a.name + ' para editarlo');
   editing = { key: agentKey(a), entry: a, original: a.content, baseline: null };
   update();
 }
@@ -2723,6 +2725,7 @@ function paintEditBar() {
   $('#edit-name').textContent = editing.entry.name;
   $('#edit-path').textContent = editing.entry.path;
   $('#edit-dirty').hidden = !isDirty();
+  $('#edit-save').textContent = editing.entry.uploaded ? 'Actualizar el plugin' : 'Guardar cambios';
 }
 function editTarget(a) {
   // ruta para la terminal: absoluta si la tenemos; si no, relativa al usuario o a la carpeta del proyecto
@@ -2743,6 +2746,7 @@ async function saveEditing() {
   var errs = diags.filter(function (d) { return d.level === 'error'; });
   if (errs.length) { toast('Hay ' + errs.length + (errs.length === 1 ? ' error' : ' errores') + ': corregilos antes de guardar.'); $('#tab-check').click(); return; }
   var a = editing.entry;
+  if (a.uploaded) { openPluginUpdateDialog(); return; }
   if (a.handle && canPickFolder()) {
     try {
       if (a.handle.requestPermission && (await a.handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw { name: 'NotAllowedError' };
@@ -2762,6 +2766,7 @@ async function saveEditing() {
 function openSaveDialog() {
   var a = editing.entry, md = lastMd, body = $('#save-body');
   body.textContent = '';
+  $('#save-title').textContent = 'Guardar los cambios';
   var t = editTarget(a);
   body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, 'Se reemplaza'), h('code', null, a.path)));
   if (!isDirty()) body.append(h('p', { class: 'help' }, 'No cambiaste nada desde que lo abriste. Igual podés volver a guardarlo.'));
@@ -2785,6 +2790,25 @@ function openSaveDialog() {
   var forClaude = 'Reemplazá el subagente ' + a.path + ' por esta versión. Antes hacé una copia ' + a.file + '.bak, mostrame las diferencias con el actual y validalo con la skill agent-builder:\n\n```md\n' + md + '```\n';
   body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo guarde Claude'),
     h('p', { class: 'help' }, 'Pegalo en Claude Code (o en un chat con tu carpeta conectada): te muestra qué cambia antes de reemplazarlo.'),
+    h('div', { class: 'row-actions' },
+      h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(forClaude, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar para Claude'),
+      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file))));
+  $('#save-dlg').showModal();
+}
+/** Agente de un plugin subido a la cuenta: el archivo sincronizado se pisa, así que se guarda rearmando el plugin. */
+function openPluginUpdateDialog() {
+  var a = editing.entry, md = lastMd, body = $('#save-body');
+  body.textContent = '';
+  $('#save-title').textContent = 'Actualizar el plugin ' + a.plugin;
+  body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, 'Se cambia'), h('code', null, a.path)));
+  if (!isDirty()) body.append(h('p', { class: 'help' }, 'No cambiaste nada desde que lo abriste. Igual podés actualizarlo.'));
+  var origName = (S.parseAgentFile(editing.original || '').frontmatter || {}).name;
+  var newName = toFrontmatter(st).name;
+  if (origName && newName && origName !== newName) body.append(h('p', { class: 'note' }, 'Cambiaste el nombre de "' + origName + '" a "' + newName + '": en el plugin va a aparecer como ' + a.plugin + ':' + newName + '.'));
+  body.append(h('p', { class: 'help' }, 'Este agente vive en "' + a.plugin + '", un plugin que subiste a tu cuenta. El archivo de esta compu se pisa en la próxima sincronización, así que el cambio se guarda actualizando el plugin: Claude lo rearma completo (con sus otras skills y agentes), cambia solo este agente, sube la versión y lo instalás encima del actual.'));
+  var forClaude = S.pluginUpdatePrompt(md, { plugin: a.plugin, file: a.file });
+  body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo actualice Claude'),
+    h('p', { class: 'help' }, 'Pegalo en el chat de Cowork: te muestra qué cambia y te aparece el plugin con el botón para instalarlo. En Claude Code te arma el .zip para subirlo en Personalizar → Plugins.'),
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(forClaude, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar para Claude'),
       h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file))));

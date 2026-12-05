@@ -1939,7 +1939,23 @@
       '.md en una carpeta temporal, validalo y corré\n\n    node <skill>/scripts/make-plugin.js ' + args.join(' ') +
       '\n\npara que me aparezca en el chat el plugin con el botón para instalarlo.\n\n```md\n' + md.replace(/\n?$/, '\n') + '```\n';
   }
-  /** ZIP sin compresión (método "store"), suficiente para texto. files: {ruta: texto}. Devuelve Uint8Array. */
+  /**
+   * Pedido para guardar los cambios de un agente que vive en un plugin subido a la cuenta ("My Uploads"):
+   * Claude rearma el plugin completo (con todo lo que ya tenía) cambiando solo ese agente, y el usuario lo
+   * instala encima (en Cowork, con el botón del chat; si no, subiendo el .zip en Personalizar → Plugins).
+   * opts: { plugin, file }
+   */
+  function pluginUpdatePrompt(md, opts) {
+    opts = opts || {};
+    const plugin = opts.plugin || 'plugin', file = opts.file || 'agente.md';
+    return 'Actualizá mi plugin "' + plugin + '" (lo subí a mi cuenta) con esta versión del agente agents/' + file +
+      ', con la skill agent-builder: guardala en una carpeta temporal, mostrame las diferencias con la actual, validala y corré\n\n' +
+      '    node <skill>/scripts/update-plugin.js ' + plugin + ' --agent ' + file + ' --from <archivo guardado> --cowork --out <tu carpeta de salida>\n\n' +
+      'Rearma el plugin completo (no pierde sus otras skills ni agentes) y sube la versión. En Cowork me aparece en el chat con el botón ' +
+      'para instalarlo encima del actual; si no estás en Cowork, armá el .zip (sin --cowork) y decime dónde quedó para subirlo en ' +
+      'Personalizar → Plugins.\n\n```md\n' + md.replace(/\n?$/, '\n') + '```\n';
+  }
+  /** ZIP sin compresión (método "store"). files: {ruta: texto o bytes (Uint8Array / Buffer)}. Devuelve Uint8Array. */
   const CRC_TABLE = (function () { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
   function utf8(str) { return new TextEncoder().encode(str); }
@@ -1949,7 +1965,7 @@
     const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
     const locals = [], centrals = []; let offset = 0;
     Object.keys(files).forEach(function (path) {
-      const name = utf8(path), data = utf8(files[path]), crc = crc32(data);
+      const name = utf8(path), data = typeof files[path] === 'string' ? utf8(files[path]) : new Uint8Array(files[path]), crc = crc32(data);
       const lh = new DataView(new ArrayBuffer(30));
       lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
       lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
@@ -2356,6 +2372,7 @@
     principalCommand: principalCommand,
     pluginFiles: pluginFiles,
     coworkInstallPrompt: coworkInstallPrompt,
+    pluginUpdatePrompt: pluginUpdatePrompt,
     zipFiles: zipFiles,
     suggest: suggest,
     PLAIN: PLAIN,

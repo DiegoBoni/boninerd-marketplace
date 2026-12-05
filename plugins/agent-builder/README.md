@@ -46,6 +46,7 @@ Pedile a Claude cualquiera de estas cosas:
 | *"Haceme la ficha de aprobación de este agente"* | Genera la ficha de riesgo para TI. |
 | *"Empaquetá este agente como plugin"* | Genera el `.zip` instalable en Cowork / Claude Code. |
 | *"Instalame este agente en Cowork"* | En Cowork, muestra el plugin en el chat con el botón para instalarlo (también desde el botón **Instalar en Cowork** de la Fábrica). |
+| *"Actualizá mi plugin con este agente"* | Para los plugins que subiste a tu cuenta: rearma el plugin completo con el agente editado (en la Fábrica: **Mis agentes → Ver y editar → Actualizar el plugin**). |
 
 ### Desde la terminal
 
