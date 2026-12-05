@@ -750,3 +750,138 @@ test('estudio: cada renglón del resumen va en un solo elemento (el glosario no 
   assert.ok(lis.length >= 4, 'no encontré los renglones del resumen');
   lis.forEach((li) => assert.match(li, /h\('li',\s*[^,]+,\s*h\('span'/, 'renglón sin envolver: ' + li));
 });
+
+// ───────────────────────── Niveles de poder ─────────────────────────
+test('niveles de poder: detectar, aplicar y conservar conectores', () => {
+  assert.deepStrictEqual(Spec.POWER_LEVELS.map((l) => l.id), ['podado', 'moderado', 'superagente']);
+  assert.strictEqual(Spec.powerLevelOf(base({ tools: 'Read, Grep, Glob', maxTurns: 20 })), 'podado');
+  assert.strictEqual(Spec.powerLevelOf(base()), 'superagente', 'sin tools hereda todo');
+  assert.strictEqual(Spec.powerLevelOf(base({ disallowedTools: 'Bash' })), 'personalizado');
+  assert.strictEqual(Spec.powerLevelOf(base({ tools: 'Read, Bash' })), 'personalizado');
+  assert.strictEqual(Spec.powerLevelOf(base({ tools: 'Read, Grep, Glob', permissionMode: 'bypassPermissions' })), 'personalizado');
+
+  const withGmail = base({ tools: 'Read, Grep, Glob, mcp__claude_ai_Gmail__*', mcpServers: ['claude.ai Gmail'], permissionMode: 'acceptEdits', model: 'opus' });
+  const mod = Spec.applyPowerLevel(withGmail, 'moderado');
+  assert.strictEqual(Spec.powerLevelOf(mod), 'moderado');
+  assert.ok(mod.tools.includes('mcp__claude_ai_Gmail__*'), 'conserva el conector');
+  assert.ok(mod.tools.includes('Write') && !mod.tools.includes('Bash'));
+  assert.strictEqual(mod.permissionMode, undefined, 'saca el modo riesgoso');
+  assert.strictEqual(mod.maxTurns, 40);
+  assert.strictEqual(mod.model, 'opus', 'no toca lo demás');
+  assert.strictEqual(withGmail.permissionMode, 'acceptEdits', 'no muta el original');
+
+  const sup = Spec.applyPowerLevel(base({ tools: 'Read', disallowedTools: 'Bash', maxTurns: 10 }), 'superagente');
+  assert.strictEqual(sup.tools, undefined);
+  assert.strictEqual(sup.disallowedTools, undefined);
+  assert.strictEqual(sup.maxTurns, undefined);
+  assert.strictEqual(sup.permissionMode, undefined, 'por defecto sigue pidiendo permiso');
+  assert.strictEqual(Spec.summarizeAccess(sup).level, 'alto');
+
+  const wild = Spec.applyPowerLevel(sup, 'superagente', { permissionMode: 'bypassPermissions' });
+  assert.strictEqual(wild.permissionMode, 'bypassPermissions');
+  assert.strictEqual(Spec.summarizeAccess(wild).level, 'maximo');
+  assert.ok(codes(wild).includes('superagent-unbounded'));
+  assert.ok(!codes(Spec.applyPowerLevel(wild, 'podado')).includes('superagent-unbounded'));
+  assert.strictEqual(Spec.applyPowerLevel(wild, 'podado').permissionMode, undefined, 'bajar de nivel quita "sin frenos"');
+  assert.throws(() => Spec.applyPowerLevel(sup, 'superagente', { permissionMode: 'auto' }));
+  assert.throws(() => Spec.applyPowerLevel(sup, 'turbo'));
+
+  // bypass sin comandos ni herencia sigue siendo "alto", no "máximo"
+  assert.strictEqual(Spec.summarizeAccess(base({ tools: 'Read', permissionMode: 'bypassPermissions' })).level, 'alto');
+  assert.match(Spec.accessCard({ frontmatter: wild, body: BODY }), /\*\*Nivel de poder:\*\* ⚡ Superagente/);
+  assert.match(Spec.accessCard({ frontmatter: wild, body: BODY }), /\*\*Nivel de riesgo:\*\* Máximo/);
+});
+
+test('niveles de poder: la plantilla en blanco del estudio arranca en Podado', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.match(src, /s\.tools = \['Read', 'Grep', 'Glob'\];\s*s\.model = 'sonnet'; s\.maxTurns = '20';/);
+  assert.deepStrictEqual(Spec.powerLevel('podado').tools, ['Read', 'Grep', 'Glob']);
+  assert.strictEqual(Spec.powerLevel('podado').maxTurns, 20);
+  // "sin frenos" pide confirmación explícita antes de aplicarse
+  const fn = src.slice(src.indexOf('function superBox('), src.indexOf('function setPower('));
+  assert.match(fn, /if \(m\.id === 'bypassPermissions'\) \{ confirmBox\.hidden = false;/);
+  assert.match(fn, /disabled: true \}, 'Activar sin frenos'/);
+});
+
+// ───────────────────────── Mis agentes ─────────────────────────
+function fakeAccount() {
+  const home = tmpDir();
+  const proj = tmpDir();
+  const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  write(path.join(home, '.claude', 'agents', 'lector.md'), '---\nname: lector\ndescription: ' + DESC + '\ntools: Read, Grep, Glob\nmaxTurns: 20\ncolor: green\n---\n' + BODY + '\n');
+  write(path.join(home, '.claude', 'agents', 'roto.md'), 'sin encabezado\n');
+  write(path.join(home, '.claude', 'agents', 'notas.txt'), 'no es un agente');
+  write(path.join(proj, '.claude', 'agents', 'con-clave.md'), '---\nname: con-clave\ndescription: ' + DESC + '\nmcpServers:\n  - gh:\n      type: http\n      url: https://x\n      headers:\n        Authorization: Bearer abc\n---\n' + BODY + '\n');
+  const synced = path.join(home, '.claude', 'plugins', 'synced', 'cuenta');
+  write(path.join(synced, 'equipo~g2', '.claude-plugin', 'plugin.json'), '{"name":"equipo"}');
+  write(path.join(synced, 'equipo~g2', 'agents', 'kira.md'), '---\nname: kira\ndescription: vieja\n---\nvieja\n');
+  write(path.join(synced, 'equipo~g3', '.claude-plugin', 'plugin.json'), '{"name":"equipo"}');
+  write(path.join(synced, 'equipo~g3', 'agents', 'kira.md'), '---\nname: kira\ndescription: ' + DESC + '\n---\n' + BODY + '\n');
+  const old = new Date(Date.now() - 86400000);
+  fs.utimesSync(path.join(synced, 'equipo~g2', 'agents', 'kira.md'), old, old);
+  return { home, proj };
+}
+
+test('mis agentes: lista los míos, los del proyecto y los de plugins (sin repetir)', () => {
+  const { collect } = require(path.join(ROOT, 'scripts', 'list-agents.js'));
+  const { home, proj } = fakeAccount();
+  const r = collect({ home, cwd: proj });
+  const by = (n) => r.agents.find((a) => a.name === n);
+  assert.deepStrictEqual(r.agents.map((a) => a.scope + ':' + a.name), ['user:lector', 'user:roto', 'project:con-clave', 'plugin:kira']);
+  assert.strictEqual(by('lector').power, 'podado');
+  assert.strictEqual(by('lector').risk, 'bajo');
+  assert.strictEqual(by('lector').color, 'green');
+  assert.strictEqual(by('lector').path, '~/.claude/agents/lector.md');
+  assert.ok(path.isAbsolute(by('lector').abs));
+  assert.match(by('lector').content, /^---\nname: lector/);
+  assert.ok(by('roto').broken && by('roto').problem);
+  assert.strictEqual(by('kira').plugin, 'equipo');
+  assert.ok(by('kira').readonly);
+  assert.strictEqual(by('kira').description, DESC, 'queda la versión más nueva del plugin');
+  assert.ok(by('con-clave').content, 'en local se carga completo');
+  assert.strictEqual(r.project, proj);
+});
+
+test('mis agentes: --redact no publica rutas absolutas ni agentes con claves', () => {
+  const { collect } = require(path.join(ROOT, 'scripts', 'list-agents.js'));
+  const { home, proj } = fakeAccount();
+  const r = collect({ home, cwd: proj, redact: true });
+  const json = JSON.stringify(r);
+  assert.ok(!json.includes(home) && !json.includes(proj), 'sin rutas de la máquina');
+  const key = r.agents.find((a) => a.name === 'con-clave');
+  assert.ok(key.locked);
+  assert.strictEqual(key.content, undefined);
+  assert.ok(!json.includes('Bearer abc'));
+  assert.ok(r.agents.find((a) => a.name === 'lector').content, 'los demás se pueden editar');
+  assert.ok(Spec.hasSecrets({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'curl -H ghp_abcdefghijklmnop1234' }] }] } }));
+  assert.ok(!Spec.hasSecrets(base({ tools: 'Read' })));
+});
+
+test('mis agentes: open-studio y make-artifact cargan la lista en la página', () => {
+  const { home, proj } = fakeAccount();
+  const { buildCopy } = require(path.join(ROOT, 'scripts', 'open-studio.js'));
+  const local = buildCopy({ noMcp: true, home: home, cwd: proj });
+  assert.match(local, /id="agents-inventory">\{[^<]*"lector"/);
+  assert.ok(!buildCopy({ noMcp: true, noAgents: true, home, cwd: proj }).includes('id="agents-inventory"'));
+
+  const out = path.join(tmpDir(), 'index.html');
+  const { main } = require(path.join(ROOT, 'scripts', 'make-artifact.js'));
+  const log = console.log; console.log = () => {};
+  try { assert.strictEqual(main(['--out', out, '--no-local', '--home', home, '--cwd', proj]), 0); } finally { console.log = log; }
+  const html = fs.readFileSync(out, 'utf8');
+  const inv = JSON.parse(html.match(/id="agents-inventory">([^<]*)<\/script>/)[1]);
+  assert.strictEqual(inv.agents.length, 4);
+  assert.ok(!html.includes(home), 'el artefacto no lleva rutas de la máquina');
+  assert.ok(inv.agents.find((a) => a.name === 'con-clave').locked);
+  try { console.log = () => {}; main(['--out', out, '--no-local', '--no-agents']); } finally { console.log = log; }
+  assert.ok(!fs.readFileSync(out, 'utf8').includes('id="agents-inventory"'));
+});
+
+test('mis agentes: el estudio trae la lista, la barra de edición y guarda con copia .bak', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  ['id="btn-agents"', 'id="agents-dlg"', 'id="edit-bar"', 'id="edit-save"', 'id="save-dlg"', "getElementById('agents-inventory')"].forEach((s) => assert.ok(src.includes(s), 'falta ' + s));
+  const save = src.slice(src.indexOf('async function saveEditing('), src.indexOf('function openSaveDialog('));
+  assert.ok(save.indexOf(".bak'") !== -1 && save.indexOf(".bak'") < save.indexOf('a.handle.createWritable'), 'la copia .bak se escribe antes de reemplazar');
+  // cargar otra cosa (plantilla, en blanco, importar) deja de editar: no se pisa un archivo con otro agente
+  assert.match(src, /function loadState\(next, msg\) \{\n  if \(editing\) stopEditing\(\);/);
+});

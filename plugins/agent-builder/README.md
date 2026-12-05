@@ -11,7 +11,9 @@ Pensado para **equipos de empresa y gente no técnica**: todo arranca limitado (
 
 - **"Contale qué agente querés"**: describís el rol en lenguaje natural y Claude arma la configuración completa, con lo que supuso y hasta 3 preguntas para confirmar.
 - **Plantillas por área**: RR. HH., Legal, Atención al cliente, Finanzas, Marketing, Seguridad y técnicas, cada una con su nivel de riesgo.
+- **Niveles de poder**: 🌱 **Podado** (solo mira), ⚖️ **Moderado** (archivos e internet, sin comandos) y ⚡ **Superagente** (acceso completo). El Superagente puede ir "sin frenos" (`bypassPermissions`) solo después de una confirmación explícita, y se marca con riesgo **máximo**.
 - **Permisos en criollo**: herramientas permitidas y bloqueadas con casillas, por grupo; nunca deja `bypassPermissions` por accidente.
+- **Mis agentes**: ves los agentes que ya tenés (los tuyos, los del proyecto y los de tus plugins) con su nivel de poder y su riesgo, y los editás desde el estudio. Al guardar queda una copia `.bak` del anterior. Los de plugins se ven y se copian como agente tuyo.
 - **Conectores MCP**: trae los tuyos (solo nombre y tipo, nunca claves ni URLs) y te deja habilitarlos en solo lectura.
 - **Asistencia de Claude** para redactar la descripción, las instrucciones y el primer mensaje.
 - **Ficha de aprobación** para TI / Compliance: riesgo, qué puede y qué no, controles.
@@ -37,7 +39,8 @@ Pedile a Claude cualquiera de estas cosas:
 
 | Pedido | Qué pasa |
 |---|---|
-| *"Abrí la fábrica de agentes"* | Abre el estudio visual con tus conectores cargados. |
+| *"Abrí la fábrica de agentes"* | Abre el estudio visual con tus conectores y tus agentes cargados. |
+| *"Mostrame mis agentes"* | Lista tus agentes con su nivel de poder y su riesgo, y los podés editar en el estudio. |
 | *"Armame un agente que revise contratos sin modificarlos"* | Lo diseña por chat, decide los 19 campos y lo valida. |
 | *"Revisá este agente: .claude/agents/x.md"* | Corre el validador y explica cada hallazgo. |
 | *"Haceme la ficha de aprobación de este agente"* | Genera la ficha de riesgo para TI. |
@@ -49,6 +52,10 @@ Las rutas son relativas a la carpeta de la skill (`skills/agent-builder/`). Requ
 
 ```bash
 node scripts/open-studio.js --open
+```
+
+```bash
+node scripts/list-agents.js
 ```
 
 ```bash
@@ -69,6 +76,7 @@ Sin Node: abrí `skills/agent-builder/studio/agent-studio.html` directo en el na
 
 - Los conectores se leen **solo por nombre, tipo y estado**: claves, URLs, headers, argumentos y variables de entorno se descartan (cubierto por tests).
 - La lista de conectores y el borrador quedan solo en tu navegador.
+- **Mis agentes** en el artefacto: va sin rutas de tu máquina, y los agentes que parecen tener claves (conectores con `env`/`headers`, tokens) van sin contenido; esos se editan desde Claude Code. Con `--no-agents` no se carga ninguno.
 - El estudio publicado como artefacto **no** declara acceso a conectores a propósito: así nadie que abra la página puede usar los tuyos.
 
 ## Desarrollo

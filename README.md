@@ -156,7 +156,17 @@ Nombre, para qué sirve, color y su bichito: carita, calamarcito, cangrejito o p
 
 ### Paso 4 · Decidí qué puede y qué no puede tocar
 
-Lo más importante. El agente arranca **solo leyendo**. Cada herramienta tiene un nombre entendible, el nombre técnico al lado y su riesgo (**bajo**, **medio**, **alto**). Activás solo lo que el trabajo necesita, y lo que quieras prohibir sí o sí va en **Qué NO puede hacer**.
+Lo más importante. Primero elegís un **nivel de poder**:
+
+| Nivel | Qué puede | Riesgo |
+|---|---|---|
+| 🌱 **Podado** | Solo leer y buscar archivos. Ideal para consultas y para empezar. | Bajo |
+| ⚖️ **Moderado** | Leer, crear y modificar archivos, buscar en internet y usar skills. Sin comandos ni delegar. | Medio |
+| ⚡ **Superagente** | Todo: comandos, archivos, internet, otros agentes y todos tus conectores, sin límite de pasos. | Alto |
+
+El Superagente sigue pidiendo permiso para lo delicado, salvo que elijas **sin frenos**: ahí no pregunta nada, la Fábrica te pide confirmarlo explícitamente y lo marca con riesgo **máximo**. Usalo solo en una máquina o carpeta aislada.
+
+Después ajustás cada herramienta, que tiene un nombre entendible, el nombre técnico al lado y su riesgo. Lo que quieras prohibir sí o sí va en **Qué NO puede hacer**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/perms-dark.png">
@@ -171,6 +181,10 @@ Tildá las apps que necesita: Gmail, Google Drive, Slack, Notion, GitHub… La F
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/connectors-dark.png">
   <img src="docs/images/connectors-light.png" alt="Conectores: lista de apps con casillas para habilitarlas">
 </picture>
+
+### ¿Ya tenés agentes? Abrí **Mis agentes**
+
+El botón **Mis agentes** lista los que ya tenés: los tuyos (`~/.claude/agents`), los del proyecto (`.claude/agents`) y los que vienen en tus plugins, cada uno con su nivel de poder, su riesgo y si tiene errores. Tocá **Ver y editar**, cambiá lo que quieras y **Guardar cambios**: se reemplaza el archivo y queda una copia `.bak` del anterior. Los de plugins se pueden ver y copiar como agente tuyo (el plugin los pisa cuando se actualiza).
 
 ### Paso 6 · Revisá el resumen (y pasale la ficha a TI)
 
@@ -207,7 +221,9 @@ No hace falta abrir el taller: también funciona conversando.
 
 | Decile a Claude… | Y pasa esto |
 |---|---|
-| *"Abrí la fábrica de agentes"* | Se abre el taller con tus conectores ya cargados. |
+| *"Abrí la fábrica de agentes"* | Se abre el taller con tus conectores y tus agentes ya cargados. |
+| *"Mostrame mis agentes y qué tan riesgosos son"* | Lista tus agentes con su nivel de poder y su riesgo. |
+| *"Pasá a Kira a Moderado"* | Ajusta los permisos de un agente existente a ese nivel y lo valida. |
 | *"Armame un agente que revise contratos sin modificarlos"* | Lo diseña por chat, decide cada campo y lo valida. |
 | *"Revisá este agente: .claude/agents/soporte.md"* | Lo chequea contra la doc oficial y explica cada problema. |
 | *"Haceme la ficha de aprobación de este agente para TI"* | Arma la ficha de riesgo: qué puede, qué no y qué controles tiene. |
@@ -223,6 +239,10 @@ node scripts/open-studio.js --open
 ```
 
 ```bash
+node scripts/list-agents.js
+```
+
+```bash
 node scripts/validate-agent.js .claude/agents/mi-agente.md --strict
 ```
 
@@ -234,7 +254,7 @@ node scripts/validate-agent.js .claude/agents/mi-agente.md --card
 node scripts/make-plugin.js .claude/agents/mi-agente.md --out mi-agente.zip
 ```
 
-Sin Node: abrí `studio/agent-studio.html` con doble click y funciona igual.
+Sin Node: abrí `studio/agent-studio.html` con doble click y funciona igual (en Chrome o Edge, **Mis agentes** te deja elegir la carpeta y guardar ahí mismo).
 
 </details>
 
