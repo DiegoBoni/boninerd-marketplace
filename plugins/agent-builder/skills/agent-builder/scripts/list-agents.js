@@ -98,7 +98,8 @@ function collect(opts) {
   const agents = readDir(path.join(home, '.claude', 'agents'), 'user', '~/.claude/agents', opts);
   // Si la carpeta de trabajo ES el usuario, no listar dos veces lo mismo.
   if (path.resolve(cwd) !== path.resolve(home)) {
-    readDir(path.join(cwd, '.claude', 'agents'), 'project', opts.redact ? '.claude/agents' : path.join(cwd, '.claude', 'agents'), opts).forEach(function (a) { agents.push(a); });
+    // Para mostrar: "<carpeta del proyecto>/.claude/agents/x.md" (la ruta completa queda en abs, para los comandos).
+    readDir(path.join(cwd, '.claude', 'agents'), 'project', opts.redact ? '.claude/agents' : path.basename(cwd) + '/.claude/agents', opts).forEach(function (a) { agents.push(a); });
   }
   if (!opts.noPlugins) pluginAgents(home, opts).forEach(function (a) { agents.push(a); });
   const out = { generatedAt: new Date().toISOString(), agents: agents };

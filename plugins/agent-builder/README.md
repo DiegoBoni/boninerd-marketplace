@@ -19,7 +19,7 @@ Pensado para **equipos de empresa y gente no técnica**: todo arranca limitado (
 - **Ficha de aprobación** para TI / Compliance: riesgo, qué puede y qué no, controles.
 - **Guardar como plugin** para Cowork y Claude Code, con comando `/<plugin>:principal` incluido.
 - **Validador** de los 19 campos del frontmatter con sugerencias tipo *"¿quisiste decir…?"*.
-- **Glosario** integrado (38 términos) y una carita pixel-art con el color de cada agente.
+- **Glosario** integrado (39 términos) y una carita pixel-art con el color de cada agente.
 
 ## Instalación
 

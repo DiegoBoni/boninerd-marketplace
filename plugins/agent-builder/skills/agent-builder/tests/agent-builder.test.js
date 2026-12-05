@@ -839,6 +839,8 @@ test('mis agentes: lista los míos, los del proyecto y los de plugins (sin repet
   assert.ok(by('kira').readonly);
   assert.strictEqual(by('kira').description, DESC, 'queda la versión más nueva del plugin');
   assert.ok(by('con-clave').content, 'en local se carga completo');
+  assert.strictEqual(by('con-clave').path, path.basename(proj) + '/.claude/agents/con-clave.md', 'ruta corta para mostrar');
+  assert.strictEqual(by('con-clave').abs, path.join(proj, '.claude', 'agents', 'con-clave.md'), 'ruta completa para los comandos');
   assert.strictEqual(r.project, proj);
 });
 

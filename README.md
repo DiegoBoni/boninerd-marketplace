@@ -5,19 +5,21 @@
 <p align="center">
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/releases/latest"><img src="https://img.shields.io/github/v/release/DiegoBoni/boninerd-marketplace?display_name=release&label=%C3%BAltima%20versi%C3%B3n&color=d97757" alt="Última versión"></a>
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml"><img src="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-94%20pasando-2ea44f" alt="94 tests">
+  <img src="https://img.shields.io/badge/tests-100%20pasando-2ea44f" alt="100 tests">
   <img src="https://img.shields.io/badge/Cowork%20%C2%B7%20Claude%20Code%20%C2%B7%20Claude.ai-compatible-8a63d2" alt="Compatible con Cowork, Claude Code y Claude.ai">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
 </p>
 
 <p align="center">
   <b>Armá un agente de IA para tu equipo como quien completa un formulario.</b><br>
-  Le contás qué tiene que hacer, elegís qué puede tocar y qué no, y te llevás el agente listo, validado y con su carita propia. 👾
+  Le contás qué tiene que hacer, elegís cuánto poder tiene, y te llevás el agente listo, validado y con su carita propia. 👾<br>
+  ¿Ya tenés agentes? También los ves y los editás desde ahí.
 </p>
 
 <p align="center">
   <a href="#-instalación">Instalar</a> ·
   <a href="#-cómo-se-usa-paso-a-paso">Cómo se usa</a> ·
+  <a href="#-mis-agentes-ver-y-editar-los-que-ya-tenés">Mis agentes</a> ·
   <a href="#-pedíselo-a-claude">Pedíselo a Claude</a> ·
   <a href="#-preguntas-frecuentes">Preguntas</a> ·
   <a href="#english">English</a>
@@ -36,6 +38,8 @@ Está pensado para **gente que no programa**:
 | 🗣️ **Lo contás como a una persona** | Escribís o dictás qué querés y Claude arma toda la configuración. |
 | 🧩 **Plantillas por área** | RR. HH., Legal, Atención al cliente, Finanzas, Marketing, Seguridad y técnicas. |
 | 🔒 **Arranca limitado** | Por defecto solo puede leer. Cada permiso se explica en criollo y muestra su nivel de riesgo. |
+| ⚡ **Tres niveles de poder** | 🌱 Podado, ⚖️ Moderado o ⚡ Superagente con acceso completo, y el riesgo siempre a la vista. |
+| 🗂️ **Mis agentes** | Ves los agentes que ya tenés (tuyos, del proyecto y de tus plugins) y los editás sin miedo: queda una copia del anterior. |
 | 🔌 **Tus apps** | Gmail, Drive, Slack, Notion, GitHub… con un click, y en solo lectura si querés. |
 | ✅ **Validado** | Chequea los 19 campos contra la documentación oficial antes de dejarte crearlo. |
 | 📋 **Ficha para TI** | Un resumen de riesgo listo para que Compliance lo apruebe. |
@@ -164,7 +168,18 @@ Lo más importante. Primero elegís un **nivel de poder**:
 | ⚖️ **Moderado** | Leer, crear y modificar archivos, buscar en internet y usar skills. Sin comandos ni delegar. | Medio |
 | ⚡ **Superagente** | Todo: comandos, archivos, internet, otros agentes y todos tus conectores, sin límite de pasos. | Alto |
 
-El Superagente sigue pidiendo permiso para lo delicado, salvo que elijas **sin frenos**: ahí no pregunta nada, la Fábrica te pide confirmarlo explícitamente y lo marca con riesgo **máximo**. Usalo solo en una máquina o carpeta aislada.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/power-dark.png">
+  <img src="docs/images/power-light.png" alt="Nivel de poder: tarjetas Podado, Moderado y Superagente, con las opciones de cuándo pide permiso el superagente">
+</picture>
+
+El Superagente puede usar todo, pero igual elegís **cuándo te pide permiso**:
+
+- **Pide permiso para lo delicado** (recomendado): puede todo, pero te pregunta antes de editar, ejecutar o enviar algo.
+- **Edita archivos sin preguntar**: cambia archivos solo; los comandos siguen preguntando.
+- **Sin frenos**: no pregunta nada. La Fábrica te pide tildar *"Entiendo el riesgo…"* antes de activarlo y lo marca con riesgo **máximo**. Usalo solo en una máquina o carpeta aislada.
+
+> 🧭 Los niveles son un punto de partida: los conectores que elegiste no se tocan, y si después ajustás algún permiso a mano el agente pasa a **🛠 Personalizado**. Lo que armes contándole a Claude nunca sale "sin frenos": eso siempre lo activás vos.
 
 Después ajustás cada herramienta, que tiene un nombre entendible, el nombre técnico al lado y su riesgo. Lo que quieras prohibir sí o sí va en **Qué NO puede hacer**.
 
@@ -181,10 +196,6 @@ Tildá las apps que necesita: Gmail, Google Drive, Slack, Notion, GitHub… La F
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/connectors-dark.png">
   <img src="docs/images/connectors-light.png" alt="Conectores: lista de apps con casillas para habilitarlas">
 </picture>
-
-### ¿Ya tenés agentes? Abrí **Mis agentes**
-
-El botón **Mis agentes** lista los que ya tenés: los tuyos (`~/.claude/agents`), los del proyecto (`.claude/agents`) y los que vienen en tus plugins, cada uno con su nivel de poder, su riesgo y si tiene errores. Tocá **Ver y editar**, cambiá lo que quieras y **Guardar cambios**: se reemplaza el archivo y queda una copia `.bak` del anterior. Los de plugins se pueden ver y copiar como agente tuyo (el plugin los pisa cuando se actualiza).
 
 ### Paso 6 · Revisá el resumen (y pasale la ficha a TI)
 
@@ -212,6 +223,36 @@ Tocá **Crear agente** y elegí cómo llevártelo:
 </picture>
 
 Si algo está mal configurado, la Fábrica no te deja crearlo hasta corregirlo, y te dice exactamente qué y por qué.
+
+---
+
+## 🗂️ Mis agentes: ver y editar los que ya tenés
+
+Arriba de todo está el botón **Mis agentes**. Ahí aparecen los agentes que ya tenés, separados en tres grupos:
+
+| Grupo | Dónde viven | Qué podés hacer |
+|---|---|---|
+| **Míos** | `~/.claude/agents` (en todos tus proyectos) | Ver y editar |
+| **De este proyecto** | `.claude/agents` del proyecto | Ver y editar |
+| **De mis plugins** | Los plugins que instalaste o que te llegan de tu cuenta | Ver y hacer una copia tuya |
+
+Cada uno muestra su **nivel de poder**, su **riesgo** y si tiene errores o avisos, así de un vistazo sabés cuál conviene revisar.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/agents-dark.png">
+  <img src="docs/images/agents-light.png" alt="Mis agentes: lista de agentes con su nivel de poder, riesgo y botón Ver y editar">
+</picture>
+
+1. Tocá **Ver y editar**: el agente se carga en la Fábrica y arriba aparece una barra que dice qué archivo estás editando (y si hay cambios sin guardar).
+2. Cambiá lo que quieras: el nivel de poder, las instrucciones, los conectores…
+3. Tocá **Guardar cambios**. Antes de reemplazar el archivo se guarda una copia `.bak` del anterior, por si querés volver atrás.
+
+¿Cómo se guarda? Depende de dónde abras la Fábrica:
+
+- **En Chrome o Edge** (abriendo el HTML en tu compu): tocás **Abrir mis agentes** o **Abrir los de un proyecto**, elegís la carpeta y se guarda ahí mismo.
+- **Dentro de Claude o en otro navegador**: la página no puede escribir en tu computadora, así que te da un **comando para la terminal** (Mac, Linux o Windows) o un texto para que **Claude lo guarde por vos** y te muestre qué cambia.
+
+> 🔌 Los agentes de plugins no se editan en su lugar porque el plugin los pisa cuando se actualiza. Con **Ver / hacer una copia** te llevás uno igual como agente tuyo y lo cambiás tranquilo.
 
 ---
 
@@ -265,7 +306,7 @@ Sin Node: abrí `studio/agent-studio.html` con doble click y funciona igual (en 
 <details>
 <summary><b>¿Necesito saber programar?</b></summary>
 
-No. Esa es la idea: describís el agente en lenguaje común y la Fábrica traduce todo a la configuración técnica. Hay un **Glosario** con 38 términos explicados, y cualquier palabra técnica subrayada se explica al tocarla.
+No. Esa es la idea: describís el agente en lenguaje común y la Fábrica traduce todo a la configuración técnica. Hay un **Glosario** con 39 términos explicados, y cualquier palabra técnica subrayada se explica al tocarla.
 </details>
 
 <details>
@@ -273,8 +314,21 @@ No. Esa es la idea: describís el agente en lenguaje común y la Fábrica traduc
 
 - De tus conectores lee **solo nombre, tipo y estado**: claves, URLs, contraseñas y variables de entorno se descartan (hay tests automáticos que lo verifican).
 - El borrador y la lista de conectores quedan **solo en tu navegador**.
+- **Mis agentes**, cuando la Fábrica se abre dentro de Claude, va sin las rutas de tu computadora, y los agentes que parecen tener claves o tokens se muestran sin su contenido (esos se editan desde Claude Code).
 - No manda nada a servidores propios ni tiene telemetría.
 - Todo el código está acá para revisarlo antes de instalar.
+</details>
+
+<details>
+<summary><b>¿Puedo hacer un agente que haga de todo?</b></summary>
+
+Sí: elegí **⚡ Superagente**. Puede usar todas las herramientas y todos tus conectores, sin límite de pasos, y por defecto te sigue pidiendo permiso para lo delicado. Si además querés que no pregunte nada, activá **sin frenos** (la Fábrica te pide confirmarlo). Ojo: un agente así puede borrar, instalar o enviar cosas por su cuenta, así que usalo en una máquina o carpeta de prueba y no se lo des a alguien que no sepa lo que hace.
+</details>
+
+<details>
+<summary><b>¿Puedo editar los agentes que ya tengo?</b></summary>
+
+Sí, desde **Mis agentes** (o pidiéndole a Claude *"mostrame mis agentes"*). Los tuyos y los del proyecto se editan y se guardan con una copia `.bak` del anterior. Los que vienen en un plugin se pueden ver y copiar como agente tuyo, porque el plugin los pisa cuando se actualiza.
 </details>
 
 <details>
@@ -333,7 +387,7 @@ scripts/
 
 ## English
 
-**BoniNerd Marketplace** is a free, open plugin marketplace for Claude. Its first plugin, **Agent Builder**, lets anyone create, review and validate Claude subagents through a visual, no-code studio built for business teams: plain-language permissions with risk levels, department templates, connector picker, approval card for IT and a pixel-art critter for every agent. The UI and docs are in Spanish; Claude answers in your language.
+**BoniNerd Marketplace** is a free, open plugin marketplace for Claude. Its first plugin, **Agent Builder**, lets anyone create, review and validate Claude subagents through a visual, no-code studio built for business teams: plain-language permissions with risk levels, three power levels (Pruned · Moderate · Superagent with full access, plus an explicitly confirmed "no brakes" mode), department templates, connector picker, approval card for IT and a pixel-art critter for every agent. **My agents** lists the agents you already have (user, project and plugin ones) with their power level and risk, and lets you edit them in place, keeping a `.bak` copy of the previous version. The UI and docs are in Spanish; Claude answers in your language.
 
 - **Cowork (recommended, auto-updates):** *Customize → Plugins → add marketplace* → paste `https://github.com/DiegoBoni/boninerd-marketplace` → install **Agent Builder**.
 - **Claude Code:** `/plugin marketplace add DiegoBoni/boninerd-marketplace`, then `/plugin install agent-builder@boninerd`. Turn on auto-update under `/plugin` → *Marketplaces*.
