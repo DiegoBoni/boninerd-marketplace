@@ -1,7 +1,7 @@
 {
   "name": "agent-builder",
   "displayName": "Agent Builder · Fábrica de agentes",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Crea subagentes de Claude Code completos (los 19 campos del frontmatter) con un estudio visual para equipos de empresa y gente no técnica: plantillas por área, permisos en lenguaje simple con nivel de riesgo, conectores MCP, asistencia de Claude para redactar, ficha de aprobación y validador contra la doc oficial.",
   "author": {
     "name": "BoniNerd",

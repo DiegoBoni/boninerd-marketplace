@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /*
  * list-agents.js — lista los subagentes que ya tenés: los tuyos (~/.claude/agents), los del proyecto (.claude/agents)
- * y los que vienen dentro de plugins instalados o sincronizados desde tu cuenta (solo para ver o copiar: el plugin
- * los pisa cuando se actualiza).
+ * y los que vienen dentro de plugins instalados o sincronizados desde tu cuenta. Los de plugins que subiste vos
+ * ("My Uploads") se marcan `uploaded`: se editan rearmando el plugin (update-plugin.js). Los demás, solo para ver o
+ * copiar: el plugin los pisa cuando se actualiza.
  *
  *   node list-agents.js [--json] [--cwd <carpeta>] [--redact] [--no-plugins]
  *
@@ -38,20 +39,31 @@ function readDir(dir, scope, display, opts) {
   }).filter(Boolean);
 }
 
-/** Carpetas de plugins: las instaladas (installed_plugins.json) y las sincronizadas desde claude.ai (mejor esfuerzo). */
+/**
+ * Carpetas de plugins: las instaladas (installed_plugins.json) y las sincronizadas desde claude.ai (mejor esfuerzo).
+ * Devuelve [{ dir, uploaded, marketplace }]: uploaded = lo subió el usuario a su cuenta ("My Uploads").
+ */
 function pluginDirs(home) {
   const base = path.join(home, '.claude', 'plugins');
   const dirs = [];
   try {
     const inst = JSON.parse(fs.readFileSync(path.join(base, 'installed_plugins.json'), 'utf8'));
     Object.keys(inst.plugins || {}).forEach(function (k) {
-      [].concat(inst.plugins[k] || []).forEach(function (e) { if (e && e.installPath) dirs.push(e.installPath); });
+      [].concat(inst.plugins[k] || []).forEach(function (e) { if (e && e.installPath) dirs.push({ dir: e.installPath, uploaded: false, marketplace: k.split('@')[1] || '' }); });
     });
   } catch (e) { /* sin plugins instalados */ }
   try {
     fs.readdirSync(path.join(base, 'synced')).forEach(function (acct) {
       const d = path.join(base, 'synced', acct);
-      try { fs.readdirSync(d).forEach(function (p) { const full = path.join(d, p); try { if (fs.statSync(full).isDirectory()) dirs.push(full); } catch (e) { /* */ } }); } catch (e) { /* */ }
+      try {
+        fs.readdirSync(d).forEach(function (p) {
+          const full = path.join(d, p);
+          try { if (!fs.statSync(full).isDirectory()) return; } catch (e) { return; }
+          let meta = {};
+          try { meta = JSON.parse(fs.readFileSync(full + '.meta.json', 'utf8')); } catch (e) { /* sin ficha */ }
+          dirs.push({ dir: full, uploaded: meta.marketplace_kind === 'account_uploads', marketplace: meta.marketplace_name || '' });
+        });
+      } catch (e) { /* */ }
     });
   } catch (e) { /* sin plugins sincronizados */ }
   return dirs;
@@ -65,7 +77,8 @@ function pluginName(dir) {
 /** Agentes de plugins, sin repetir: si el mismo plugin aparece varias veces, queda el archivo más nuevo. */
 function pluginAgents(home, opts) {
   const best = {};
-  pluginDirs(home).forEach(function (dir) {
+  pluginDirs(home).forEach(function (pd) {
+    const dir = pd.dir;
     const agentsDir = path.join(dir, 'agents');
     let files;
     try { files = fs.readdirSync(agentsDir).filter(function (n) { return /\.md$/i.test(n); }); } catch (e) { return; }
@@ -75,7 +88,7 @@ function pluginAgents(home, opts) {
       let mtime = 0;
       try { mtime = fs.statSync(abs).mtimeMs; } catch (e) { return; }
       const key = plugin + '/' + file;
-      if (!best[key] || best[key].mtime < mtime) best[key] = { plugin: plugin, file: file, abs: abs, mtime: mtime };
+      if (!best[key] || best[key].mtime < mtime) best[key] = { plugin: plugin, file: file, abs: abs, mtime: mtime, uploaded: pd.uploaded };
     });
   });
   return Object.keys(best).sort().map(function (k) {
@@ -86,7 +99,9 @@ function pluginAgents(home, opts) {
     const meta = { scope: 'plugin', file: b.file, path: 'plugin ' + b.plugin + ' · agents/' + b.file };
     if (!opts.redact) meta.abs = b.abs;
     const e = AgentSpec.agentEntry(text, meta, { redact: opts.redact });
-    e.plugin = b.plugin; e.readonly = true;
+    e.plugin = b.plugin;
+    // Los de un plugin subido por el usuario se editan rearmando el plugin; el resto, solo ver o copiar.
+    if (b.uploaded) e.uploaded = true; else e.readonly = true;
     return e;
   }).filter(Boolean);
 }
@@ -106,7 +121,7 @@ function collect(opts) {
   return out;
 }
 
-const SCOPE_TXT = { user: 'mío', project: 'proyecto', plugin: 'plugin' };
+const SCOPE_TXT = { user: 'mío', project: 'proyecto', plugin: 'plugin', uploaded: 'plugin subido por vos' };
 const POWER_TXT = { podado: '🌱 Podado', moderado: '⚖️ Moderado', superagente: '⚡ Superagente', personalizado: '🛠 Personalizado' };
 
 function main(argv) {
@@ -120,7 +135,7 @@ function main(argv) {
   result.agents.forEach(function (a) {
     if (a.broken) { console.log('✕ ' + a.name + '  [' + SCOPE_TXT[a.scope] + ']  ' + a.path + '\n    ' + a.problem); return; }
     const issues = [a.errors ? a.errors + ' error(es)' : '', a.warnings ? a.warnings + ' aviso(s)' : ''].filter(Boolean).join(', ');
-    console.log('• ' + (a.plugin ? a.plugin + ':' : '') + a.name + '  [' + SCOPE_TXT[a.scope] + ' · ' + POWER_TXT[a.power] + ' · riesgo ' + AgentSpec.RISK_LABEL[a.risk].toLowerCase() + (issues ? ' · ' + issues : '') + ']  ' + a.path);
+    console.log('• ' + (a.plugin ? a.plugin + ':' : '') + a.name + '  [' + SCOPE_TXT[a.uploaded ? 'uploaded' : a.scope] + ' · ' + POWER_TXT[a.power] + ' · riesgo ' + AgentSpec.RISK_LABEL[a.risk].toLowerCase() + (issues ? ' · ' + issues : '') + ']  ' + a.path);
   });
   console.log('\n' + result.agents.length + ' agente(s). Para editarlos en el estudio: node open-studio.js --open');
   return 0;
@@ -128,4 +143,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { collect: collect };
+module.exports = { collect: collect, pluginDirs: pluginDirs, pluginName: pluginName };

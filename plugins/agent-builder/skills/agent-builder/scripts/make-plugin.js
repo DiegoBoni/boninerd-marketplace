@@ -20,6 +20,22 @@ const os = require('os');
 const path = require('path');
 const S = require('./agent-spec.js');
 
+/**
+ * Escribe el zip del plugin. out: archivo, carpeta (adentro va fileName) o nada (carpeta actual).
+ * Primero en una carpeta temporal y después se copia: escribir directo en la carpeta de salida de Cowork puede fallar.
+ */
+function writeArchive(files, fileName, out) {
+  let dest = path.resolve(out || fileName);
+  try { if (fs.statSync(dest).isDirectory()) dest = path.join(dest, fileName); } catch (e) { /* no existe: es el archivo */ }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'make-plugin-'));
+  const tmp = path.join(tmpDir, fileName);
+  fs.writeFileSync(tmp, Buffer.from(S.zipFiles(files)));
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(tmp, dest);
+  try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) { /* */ }
+  return dest;
+}
+
 function main(argv) {
   const flag = (n) => argv.indexOf(n) !== -1;
   const value = (n) => { const i = argv.indexOf(n); return i === -1 ? undefined : argv[i + 1]; };
@@ -34,15 +50,7 @@ function main(argv) {
   });
   if (res.issues.length) { console.error('Nombre del plugin: ' + res.issues.join(' ')); return 2; }
   const cowork = flag('--cowork');
-  const fileName = JSON.parse(res.files['.claude-plugin/plugin.json']).name + (cowork ? '.plugin' : '.zip');
-  let out = path.resolve(value('--out') || fileName);
-  try { if (fs.statSync(out).isDirectory()) out = path.join(out, fileName); } catch (e) { /* no existe: es el archivo */ }
-  // Primero en una carpeta temporal y después se copia: escribir directo en la carpeta de salida de Cowork puede fallar.
-  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'make-plugin-')), fileName);
-  fs.writeFileSync(tmp, Buffer.from(S.zipFiles(res.files)));
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.copyFileSync(tmp, out);
-  try { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); } catch (e) { /* */ }
+  const out = writeArchive(res.files, JSON.parse(res.files['.claude-plugin/plugin.json']).name + (cowork ? '.plugin' : '.zip'), value('--out'));
   console.log('Plugin listo: ' + out);
   if (cowork) console.log('En Cowork: si este archivo quedó en la carpeta de salida (outputs), el chat lo muestra con el botón para instalarlo.');
   Object.keys(res.files).forEach((f) => console.log('  · ' + f));
@@ -52,4 +60,4 @@ function main(argv) {
   return 0;
 }
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { main };
+module.exports = { main, writeArchive };

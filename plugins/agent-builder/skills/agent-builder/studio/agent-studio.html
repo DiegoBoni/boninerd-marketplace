@@ -356,6 +356,45 @@ input[role=switch]:focus-visible { outline: 2px solid var(--brand); outline-offs
 #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg);
   padding: 10px 15px; border-radius: 10px; font-size: 14px; max-width: calc(100vw - 32px); display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
 #toast button { background: transparent; border: 1px solid currentColor; color: inherit; padding: 2px 9px; border-radius: 6px; cursor: pointer; }
+/* Skills, equipo, memoria, artefacto y horarios */
+.note.err { background: var(--err-soft); }
+.bullets { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; color: var(--ink); }
+.mem-where { margin: 0; font-size: 13.5px; } .mem-where:empty { display: none; }
+.verdict { display: grid; gap: 8px; }
+.verdict p { margin: 0; font-size: 13.5px; padding: 8px 12px; border-radius: 10px; }
+.ok-line { background: var(--ok-soft); } .warn-line { background: var(--warn-soft); }
+.steps-list { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13.5px; }
+.steps-list code { overflow-wrap: anywhere; }
+.sk-groups, .tm-list, .sk-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.sk-group { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.sk-group > summary { cursor: pointer; padding: 9px 12px; font-weight: 600; font-size: 14px; }
+.sk-list { padding: 0 10px 10px; max-height: 300px; overflow: auto; }
+.sk-item label, .tm-row > label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; padding: 6px 4px; border-radius: 8px; }
+.sk-item label:hover, .tm-row > label:hover { background: var(--surface-2); }
+.sk-item input, .tm-row input[type=checkbox] { margin-top: 4px; flex: none; width: 18px; height: 18px; }
+.sk-t, .tm-t { display: grid; gap: 1px; min-width: 0; }
+.sk-t b, .tm-t b { font: 600 13.5px var(--font-mono); overflow-wrap: anywhere; }
+.sk-t small, .tm-t small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.sk-no { color: var(--warn) !important; }
+.sk-item[hidden], .sk-group[hidden] { display: none; }
+.tm-row { border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px; background: var(--bg); display: grid; gap: 4px; }
+.tm-when { margin: 0 4px 4px 32px; width: calc(100% - 36px); }
+.sch-grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sch-grid select, .sch-grid input { font-size: 15px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.sch-grid [hidden] { display: none; }
+.sch-sum { margin: 0; font-weight: 600; }
+/* Desplegable de "Guardar agente" */
+.split { position: relative; display: inline-flex; }
+.menu { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(420px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px;
+  box-shadow: 0 10px 34px rgba(0,0,0,.28); display: grid; gap: 4px; z-index: 40; }
+.menu[hidden] { display: none; }
+.menu-item { display: grid; gap: 3px; text-align: left; width: 100%; border: 1px solid transparent; background: transparent; color: var(--ink); font: inherit; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); border-color: var(--accent-line); }
+.menu-item b { font-size: 14.5px; }
+.menu-item small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.menu-item small + small { margin-top: 2px; }
+.menu-item .lim { color: var(--warn); }
+.caret { margin-left: 6px; font-size: 11px; }
 .credits { grid-column: 1 / -1; margin-top: 36px; padding: 18px 0 6px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
 .credits-by { margin: 0; font-size: 14px; color: var(--muted); }
 .credits-brand { color: var(--ink); font-weight: 700; text-decoration: none; }
@@ -630,7 +669,10 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     <button class="btn" id="btn-copy-claude" type="button">Copiar para Claude</button>
     <button class="btn" id="btn-download" type="button">Descargar</button>
     <button class="btn" id="btn-copy" type="button">Copiar .md</button>
-    <button class="btn primary" id="btn-create" type="button">Crear agente</button>
+    <div class="split" id="create-split">
+      <button class="btn primary" id="btn-create" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="create-menu">Guardar agente<span class="caret" aria-hidden="true">▲</span></button>
+      <div class="menu" id="create-menu" role="menu" aria-label="Dónde guardar el agente" hidden></div>
+    </div>
   </div>
 </div>
 
@@ -2081,17 +2123,21 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     model: { label: 'Calidad y velocidad', what: 'Qué "cerebro" usa. Los más potentes razonan mejor, pero tardan más y cuestan más.' },
     effort: { label: 'Cuánto se esfuerza', what: 'Cuánto piensa antes de responder. Más esfuerzo mejora las tareas difíciles, pero es más lento y más caro.' },
     maxTurns: { label: 'Límite de pasos', what: 'Cuántas acciones puede hacer antes de frenar y devolver lo que tiene. Evita que gaste de más.' },
-    autoCompactWindow: { label: 'Cuándo resume su conversación', what: 'Cuándo el agente resume lo hablado para no quedarse sin espacio. Casi nunca hace falta tocarlo.' },
+    autoCompactWindow: { label: 'Cuándo resume su conversación', what: 'Cuando la conversación se acerca al límite, Claude la resume solo y sigue. Acá podés hacer que lo haga antes. Solo cuenta cuando lo llama otro agente: si es tu conversación propia, manda la configuración de la sesión.' },
     permissionMode: { label: 'Cuándo pide permiso', what: 'Define si pide confirmación antes de actuar o si puede avanzar solo.', risk: 'alto' },
     background: { label: 'Trabajar en segundo plano', what: 'Corre sin frenar la conversación: seguís con otra cosa y te avisa al terminar.' },
     omitClaudeMd: { label: 'Ignorar las reglas del proyecto', what: 'Arranca sin leer los archivos de instrucciones del proyecto (CLAUDE.md). Sirve para ahorrar espacio.' },
-    skills: { label: 'Manuales precargados (skills)', what: 'Procedimientos que el agente ya trae leídos al empezar. Cada uno ocupa espacio de su memoria de trabajo.' },
-    memory: { label: 'Recordar entre conversaciones', what: 'Guarda notas y las reutiliza la próxima vez. Aprende con el uso, pero escribe archivos de memoria.', risk: 'medio' },
-    initialPrompt: { label: 'Primer mensaje automático', what: 'Una instrucción que se envía sola al arrancar. Solo se usa cuando este agente es el asistente principal.' },
+    skills: { label: 'Manuales precargados (skills)', what: 'Elegí de tus skills las que el agente ya trae leídas al empezar. Cada una ocupa lugar en su memoria de trabajo, y no elegirla no se la prohíbe.' },
+    memory: { label: 'Recordar entre conversaciones', what: 'El agente se escribe notas en una carpeta propia (preferencias, correcciones, decisiones) y las lee al arrancar. No guarda la conversación: guarda lo que aprendió.', risk: 'medio' },
+    initialPrompt: { label: 'Primer mensaje automático', what: 'Lo que se le dice solo apenas arranca. Es lo que va a hacer cada vez que se lo despierte. Solo se usa cuando este agente es el asistente principal (claude --agent) y no dentro de un plugin.' },
     mcpServers: { label: 'Conectores (MCP)', what: 'Apps externas a las que puede conectarse (correo, calendario, tickets, bases de datos) con tus permisos.', risk: 'medio' },
     hooks: { label: 'Controles automáticos (hooks)', what: 'Pequeños programas que corren solos antes o después de cada acción, por ejemplo para frenar comandos peligrosos.' },
     experimental: { label: 'Experimental', what: 'Opciones en prueba. Hoy solo permite elegir cuánto tiempo se guarda la caché de la conversación.' },
     isolation: { label: 'Trabajar en una copia aislada', what: 'Hace los cambios en una copia temporal del proyecto, así no toca tu versión hasta que la revises.' },
+    delegate: { label: 'Pasarle trabajo a otros agentes', what: 'Elegí a qué agentes puede llamar como ayudantes y para qué. Él decide cuándo, y revisa lo que le devuelven.', risk: 'medio' },
+    reportTo: { label: 'Pasar su resultado a otro agente', what: 'Al terminar, le entrega lo que hizo a otro agente (por ejemplo, de investigador a redactor) antes de contestar.', risk: 'medio' },
+    artifact: { label: 'Artefacto que mantiene actualizado', what: 'Lo conecta a una página viva de Claude (un tablero, un informe): cuando termina su tarea, la actualiza.', risk: 'medio' },
+    schedule: { label: 'Despertarlo a una hora', what: 'Lo programa para que arranque solo (todos los días, una vez por semana, una sola vez…) y haga lo que le pidas en el primer mensaje.', risk: 'medio' },
     body: { label: 'Instrucciones del agente', what: 'Es el manual de trabajo: rol, pasos, reglas y formato de respuesta. Cuanto más claras, mejor trabaja.' },
   };
 
@@ -2637,7 +2683,23 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
       '.md en una carpeta temporal, validalo y corré\n\n    node <skill>/scripts/make-plugin.js ' + args.join(' ') +
       '\n\npara que me aparezca en el chat el plugin con el botón para instalarlo.\n\n```md\n' + md.replace(/\n?$/, '\n') + '```\n';
   }
-  /** ZIP sin compresión (método "store"), suficiente para texto. files: {ruta: texto}. Devuelve Uint8Array. */
+  /**
+   * Pedido para guardar los cambios de un agente que vive en un plugin subido a la cuenta ("My Uploads"):
+   * Claude rearma el plugin completo (con todo lo que ya tenía) cambiando solo ese agente, y el usuario lo
+   * instala encima (en Cowork, con el botón del chat; si no, subiendo el .zip en Personalizar → Plugins).
+   * opts: { plugin, file }
+   */
+  function pluginUpdatePrompt(md, opts) {
+    opts = opts || {};
+    const plugin = opts.plugin || 'plugin', file = opts.file || 'agente.md';
+    return 'Actualizá mi plugin "' + plugin + '" (lo subí a mi cuenta) con esta versión del agente agents/' + file +
+      ', con la skill agent-builder: guardala en una carpeta temporal, mostrame las diferencias con la actual, validala y corré\n\n' +
+      '    node <skill>/scripts/update-plugin.js ' + plugin + ' --agent ' + file + ' --from <archivo guardado> --cowork --out <tu carpeta de salida>\n\n' +
+      'Rearma el plugin completo (no pierde sus otras skills ni agentes) y sube la versión. En Cowork me aparece en el chat con el botón ' +
+      'para instalarlo encima del actual; si no estás en Cowork, armá el .zip (sin --cowork) y decime dónde quedó para subirlo en ' +
+      'Personalizar → Plugins.\n\n```md\n' + md.replace(/\n?$/, '\n') + '```\n';
+  }
+  /** ZIP sin compresión (método "store"). files: {ruta: texto o bytes (Uint8Array / Buffer)}. Devuelve Uint8Array. */
   const CRC_TABLE = (function () { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
   function utf8(str) { return new TextEncoder().encode(str); }
@@ -2647,7 +2709,7 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
     const locals = [], centrals = []; let offset = 0;
     Object.keys(files).forEach(function (path) {
-      const name = utf8(path), data = utf8(files[path]), crc = crc32(data);
+      const name = utf8(path), data = typeof files[path] === 'string' ? utf8(files[path]) : new Uint8Array(files[path]), crc = crc32(data);
       const lh = new DataView(new ArrayBuffer(30));
       lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
       lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
@@ -2767,6 +2829,12 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     { id: 'delegar', term: 'Delegar', match: ['delegar', 'delega'],
       plain: 'Pasarle una tarea a otro agente.',
       implica: 'Un agente que delega puede sumar a otros con más permisos que él: vigilá a quién puede llamar.' },
+    { id: 'artefacto', term: 'Artefacto', match: ['artefactos?'],
+      plain: 'Una página viva de Claude (un tablero, un documento, una mini app) que queda guardada en tu cuenta y se puede abrir con un link.',
+      implica: 'Si un agente lo mantiene, puede cambiarlo cada vez que corre: dejale solo cambiar lo necesario y no pongas datos sensibles en la página.' },
+    { id: 'cron', term: 'Programar (cron)', match: ['cron', 'programarlo', 'programada'],
+      plain: 'Dejar dicho que algo corra solo a cierta hora o cada cierto tiempo, sin que nadie lo pida.',
+      implica: 'Cuando corre solo no hay nadie para aprobar permisos: si necesita uno que pide confirmación, se queda esperando.' },
     { id: 'internet', term: 'Salir a internet', match: ['sale a internet', 'salir a internet', 'sale de la empresa'],
       plain: 'Buscar en la web o abrir páginas.',
       implica: 'Lo que busca sale de la empresa, y lo que lee de una página puede traer instrucciones engañosas. Para datos sensibles, mejor sin internet.' },
@@ -2995,6 +3063,231 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     return (base ? base + '\n\n' : '') + signatureBlock(face, name, opts) + '\n';
   }
 
+  /* ═════════ Secciones que arma la Fábrica dentro de las instrucciones (equipo, artefacto) ═════════ */
+  // Van entre marcas, como la firma: la Fábrica las puede volver a leer al importar el agente y el resto del texto no se toca.
+  // El texto es para el modelo; el comentario "datos" es para volver a cargar los controles.
+  function blockMarks(id) { return ['<!-- ' + id + ':inicio -->', '<!-- ' + id + ':fin -->']; }
+  function jsonComment(id, data) {
+    return '<!-- ' + id + ':datos ' + JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e') + ' -->';
+  }
+  function extractBlock(body, id) {
+    const text = String(body || ''), m = blockMarks(id);
+    const a = text.indexOf(m[0]), b = text.indexOf(m[1]);
+    if (a === -1 || b === -1 || b < a) return { body: text, found: false, text: '', data: null };
+    const inner = text.slice(a + m[0].length, b);
+    let data = null;
+    const dm = new RegExp('<!-- ' + id + ':datos (.*?) -->').exec(inner);
+    if (dm) { try { data = JSON.parse(dm[1]); } catch (e) { data = null; } }
+    const rest = (text.slice(0, a).replace(/\s+$/, '') + '\n' + text.slice(b + m[1].length).replace(/^\s+/, '')).replace(/^\n+|\s+$/g, '');
+    return { body: rest ? rest + '\n' : '', found: true, text: inner.replace(dm ? dm[0] : '', '').trim(), data: data };
+  }
+  /** Agrega (o reemplaza) el bloque al final de las instrucciones. Sin texto, lo saca. */
+  function withBlock(body, id, text, data) {
+    const base = extractBlock(body, id).body.replace(/\s+$/, '');
+    if (!text) return base ? base + '\n' : '';
+    const m = blockMarks(id);
+    return (base ? base + '\n\n' : '') + [m[0], text.trim(), jsonComment(id, data || {}), m[1]].join('\n') + '\n';
+  }
+
+  /* ── Trabajo en equipo: delegar a otros agentes y pasarles el resultado ── */
+  function emptyTeam() { return { delegate: [], report: '', reportWhat: '' }; }
+  function cleanTeam(t) {
+    t = t || {};
+    const seen = {};
+    const delegate = (Array.isArray(t.delegate) ? t.delegate : []).map(function (d) {
+      return typeof d === 'string' ? { name: d, when: '' } : { name: String(d && d.name || '').trim(), when: String(d && d.when || '').replace(/\s+/g, ' ').trim() };
+    }).filter(function (d) { if (!d.name || seen[d.name]) return false; seen[d.name] = true; return true; });
+    return { delegate: delegate, report: String(t.report || '').trim(), reportWhat: String(t.reportWhat || '').replace(/\s+/g, ' ').trim() };
+  }
+  function teamActive(t) { t = cleanTeam(t); return t.delegate.length > 0 || !!t.report; }
+  function teamBlockText(team) {
+    const t = cleanTeam(team);
+    if (!teamActive(t)) return '';
+    const out = ['## Trabajo en equipo'];
+    if (t.delegate.length) {
+      out.push('Podés pasarle trabajo a estos agentes con la herramienta Agent (indicá su nombre como tipo de agente):');
+      t.delegate.forEach(function (d) { out.push('- `' + d.name + '`' + (d.when ? ': ' + d.when : '')); });
+      out.push('Delegá solo lo que ellos hacen mejor y pasales únicamente los datos que necesitan. Revisá lo que te devuelven antes de darlo por bueno.');
+    }
+    if (t.report) {
+      out.push((t.delegate.length ? '\n' : '') + 'Al terminar tu tarea, pasale tu resultado a `' + t.report + '` (delegándole con la herramienta Agent). ' +
+        'Entregale ' + (t.reportWhat || 'tu resultado completo y lo que quedó pendiente') + '. Después contale a quien te llamó que lo hiciste y qué le pasaste.');
+    }
+    return out.join('\n');
+  }
+  /** Agrega el bloque de equipo a las instrucciones (o lo saca si no hay nada). */
+  function withTeam(body, team) { const t = cleanTeam(team); return withBlock(body, 'equipo', teamBlockText(t), t); }
+  function extractTeam(body) {
+    const ex = extractBlock(body, 'equipo');
+    return { body: ex.body, team: ex.found && ex.data ? cleanTeam(ex.data) : null };
+  }
+  /** Ajusta la lista de herramientas: con equipo hace falta Agent, y Agent(a, b) limita a quién (solo rige si corre como asistente principal). */
+  function applyTeamTools(list, team) {
+    const t = cleanTeam(team), tools = (list || []).slice();
+    if (!teamActive(t)) return tools;
+    const isAgent = function (x) { return x === 'Agent' || /^Agent\(/.test(x); };
+    const token = t.delegate.length ? 'Agent(' + t.delegate.map(function (d) { return d.name; }).join(', ') + ')' : 'Agent';
+    const i = tools.findIndex(isAgent);
+    const rest = tools.filter(function (x) { return !isAgent(x); });
+    if (i === -1) rest.push(token); else rest.splice(Math.min(i, rest.length), 0, token);
+    return rest;
+  }
+  /** Al importar: saca los Agent(a, b) de la lista y devuelve los nombres. */
+  function splitTeamTools(list) {
+    const names = [], rest = [];
+    (list || []).forEach(function (x) {
+      const m = /^Agent\(([^)]*)\)$/.exec(x);
+      if (m) m[1].split(',').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (n) { names.push(n); });
+      else rest.push(x);
+    });
+    return { tools: rest, delegate: names };
+  }
+
+  /* ── Artefacto que el agente mantiene actualizado ── */
+  const ARTIFACT_PREFIX = 'mcp__claude-artifacts__';
+  const ARTIFACT_MODES = {
+    edit: { label: 'Cambia solo lo que hace falta', what: 'Lee la página y le cambia los pedazos que corresponden. Es lo más seguro: el resto queda como estaba.', tools: ['get_artifact', 'read_artifact', 'edit_version'] },
+    replace: { label: 'La reescribe entera', what: 'Arma la página completa de nuevo cada vez. Sirve para tableros que se regeneran, pero pisa cualquier retoque a mano.', tools: ['get_artifact', 'read_artifact', 'publish_version'] },
+  };
+  function artifactTools(art) {
+    const m = ARTIFACT_MODES[art && art.mode] || ARTIFACT_MODES.edit;
+    return m.tools.map(function (n) { return ARTIFACT_PREFIX + n; });
+  }
+  function allArtifactTools() {
+    const seen = {};
+    Object.keys(ARTIFACT_MODES).forEach(function (k) { ARTIFACT_MODES[k].tools.forEach(function (n) { seen[ARTIFACT_PREFIX + n] = true; }); });
+    return Object.keys(seen);
+  }
+  /** Saca el identificador del artefacto de un link de claude.ai o de un UUID suelto. */
+  function artifactSlug(link) {
+    const m = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(String(link || ''));
+    return m ? m[0].toLowerCase() : '';
+  }
+  function emptyArtifact() { return { link: '', what: '', mode: 'edit' }; }
+  function cleanArtifact(a) {
+    a = a || {};
+    return { link: String(a.link || '').trim(), what: String(a.what || '').replace(/\s+/g, ' ').trim(), mode: ARTIFACT_MODES[a.mode] ? a.mode : 'edit' };
+  }
+  function artifactActive(a) { return !!cleanArtifact(a).link; }
+  function artifactBlockText(art) {
+    const a = cleanArtifact(art);
+    if (!a.link) return '';
+    const slug = artifactSlug(a.link), P = ARTIFACT_PREFIX;
+    const out = ['## Artefacto que mantenés',
+      'Tenés a tu cargo una página viva: el artefacto ' + (slug ? '`' + slug + '`' : a.link) + (slug && /^https?:/.test(a.link) ? ' (' + a.link + ')' : '') + '. ' +
+        'Cuando termines tu tarea (o cuando te lo pidan), actualizalo con lo nuevo.'];
+    if (a.what) out.push('Qué va ahí: ' + a.what);
+    if (a.mode === 'replace') {
+      out.push('Cómo: 1) `' + P + 'get_artifact` para ver la versión actual; 2) `' + P + 'read_artifact` para leer cómo está; 3) armá la página completa con lo nuevo y publicala con `' + P + 'publish_version`, indicando la versión que leíste (`base_version`).');
+    } else {
+      out.push('Cómo: 1) `' + P + 'get_artifact` para ver la versión actual; 2) `' + P + 'read_artifact` para leer cómo está; 3) cambiá solo los pedazos que corresponden con `' + P + 'edit_version`, indicando la versión que leíste (`base_version`). No reescribas lo que no cambió.');
+    }
+    out.push('Si dice que la versión cambió, volvé a leerla y reintentá. No pongas claves, contraseñas ni datos personales en la página, y avisá en tu respuesta qué actualizaste.');
+    return out.join('\n');
+  }
+  function withArtifact(body, art) { const a = cleanArtifact(art); return withBlock(body, 'artefacto', artifactBlockText(a), a); }
+  function extractArtifact(body) {
+    const ex = extractBlock(body, 'artefacto');
+    return { body: ex.body, artifact: ex.found && ex.data ? cleanArtifact(ex.data) : null };
+  }
+  /** Suma las herramientas del artefacto a la lista (si la lista es explícita). Sin duplicar. */
+  function applyArtifactTools(list, art) {
+    const tools = (list || []).slice();
+    if (!artifactActive(art)) return tools;
+    artifactTools(art).forEach(function (n) { if (tools.indexOf(n) === -1) tools.push(n); });
+    return tools;
+  }
+
+  /* ── Programarlo: despertar al agente a una hora ── */
+  const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const SCHEDULE_FREQS = [
+    { id: 'daily', label: 'Todos los días' },
+    { id: 'weekdays', label: 'De lunes a viernes' },
+    { id: 'weekly', label: 'Un día por semana' },
+    { id: 'hours', label: 'Cada tantas horas' },
+    { id: 'once', label: 'Una sola vez' },
+  ];
+  function emptySchedule() { return { on: false, freq: 'weekdays', time: '09:00', day: 1, every: 6, date: '' }; }
+  function cleanSchedule(s) {
+    s = Object.assign(emptySchedule(), s || {});
+    s.freq = SCHEDULE_FREQS.some(function (f) { return f.id === s.freq; }) ? s.freq : 'weekdays';
+    s.time = /^([01]?\d|2[0-3]):[0-5]\d$/.test(s.time) ? s.time.replace(/^(\d):/, '0$1:') : '09:00';
+    s.day = Math.min(6, Math.max(0, Number(s.day) || 0));
+    s.every = Math.min(23, Math.max(1, Math.round(Number(s.every)) || 6));
+    s.date = /^\d{4}-\d{2}-\d{2}$/.test(s.date || '') ? s.date : '';
+    return s;
+  }
+  /** Cron de 5 campos en hora local; null para "una sola vez" (no existe en cron). */
+  function scheduleCron(sched) {
+    const s = cleanSchedule(sched), p = s.time.split(':'), mm = Number(p[1]), hh = Number(p[0]);
+    if (s.freq === 'daily') return mm + ' ' + hh + ' * * *';
+    if (s.freq === 'weekdays') return mm + ' ' + hh + ' * * 1-5';
+    if (s.freq === 'weekly') return mm + ' ' + hh + ' * * ' + s.day;
+    if (s.freq === 'hours') return mm + ' */' + s.every + ' * * *';
+    return null;
+  }
+  /** "Una sola vez": fecha y hora con la diferencia horaria de quien lo configura (offsetMin = minutos al este de UTC). */
+  function scheduleFireAt(sched, offsetMin) {
+    const s = cleanSchedule(sched);
+    if (s.freq !== 'once' || !s.date) return null;
+    const off = Number(offsetMin) || 0, a = Math.abs(off);
+    const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return s.date + 'T' + s.time + ':00' + (off < 0 ? '-' : '+') + pad(Math.floor(a / 60)) + ':' + pad(a % 60);
+  }
+  function scheduleText(sched) {
+    const s = cleanSchedule(sched);
+    if (s.freq === 'daily') return 'todos los días a las ' + s.time;
+    if (s.freq === 'weekdays') return 'de lunes a viernes a las ' + s.time;
+    if (s.freq === 'weekly') return 'los ' + WEEKDAYS[s.day] + ' a las ' + s.time;
+    if (s.freq === 'hours') return 'cada ' + s.every + (s.every === 1 ? ' hora' : ' horas') + ' (en el minuto ' + s.time.split(':')[1] + ')';
+    return s.date ? 'una sola vez el ' + s.date + ' a las ' + s.time : 'una sola vez (falta elegir la fecha)';
+  }
+  function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+  /**
+   * Todo lo que hace falta para programar al agente, listo para copiar.
+   * opts: { agentRef, prompt, permissionMode, tzOffsetMin }
+   */
+  function scheduleOutputs(sched, opts) {
+    opts = opts || {};
+    const s = cleanSchedule(sched), ref = opts.agentRef || 'agente';
+    const prompt = String(opts.prompt || '').replace(/\s+/g, ' ').trim() || 'Hacé tu trabajo habitual y contame el resultado.';
+    const cron = scheduleCron(s), fireAt = scheduleFireAt(s, opts.tzOffsetMin);
+    const when = scheduleText(s), issues = [], warnings = [];
+    if (s.freq === 'once' && !s.date) issues.push('Elegí la fecha.');
+    if (/^[a-z0-9-]+$/.test(String(ref).split(':').pop()) === false) issues.push('Falta el nombre del agente.');
+    const mode = opts.permissionMode || '';
+    if (!mode || mode === 'default' || mode === 'plan') warnings.push('Cuando corre solo no hay nadie para aprobar permisos: si necesita algo que pide confirmación, se queda esperando. Dale permisos puntuales en "Qué puede y qué no puede tocar" o elegí cómo pide permiso.');
+    if (mode === 'bypassPermissions' || mode === 'auto' || mode === 'acceptEdits') warnings.push('Va a actuar sin nadie mirando (' + mode + '). Revisá bien qué puede tocar antes de programarlo.');
+    const taskId = String(ref).split(':').pop().replace(/[^a-z0-9-]/g, '-') + '-programado';
+    const app = ['Programá una tarea en la app de Claude con estos datos:',
+      '- Nombre: ' + taskId,
+      '- Cuándo: ' + (cron ? 'cron `' + cron + '` (hora local), es decir ' + when : (fireAt ? 'una sola vez, `fireAt` ' + fireAt : when)),
+      '- Qué hace (la tarea arranca de cero, por eso va completa): «Usá el agente `' + ref + '` (herramienta Agent, como tipo de agente) para lo siguiente: ' + prompt + ' Mostrame lo que te devuelva.»',
+      '', 'Recordá avisarme que corre mientras la app esté abierta y la compu prendida; si estaba cerrada, corre al abrirla.'].join('\n');
+    const cloud = ['/schedule ' + (cron ? when : (fireAt ? 'una sola vez el ' + s.date + ' a las ' + s.time : when)) + ': usá el agente `' + ref + '` (herramienta Agent) para: ' + prompt,
+      '', 'Una rutina en la nube corre en los servidores de Anthropic, aunque tu compu esté apagada, pero no ve tu carpeta ~/.claude: el agente tiene que estar en el repositorio (.claude/agents) o venir en un plugin de tu cuenta, y los conectores tienen que estar habilitados en la nube.'].join('\n');
+    const cmd = 'claude -p --agent ' + shq(ref) + ' ' + shq(prompt);
+    const log = '"$HOME/' + String(ref).split(':').pop() + '.log"';
+    const crontab = cron ? cron + ' cd <carpeta del proyecto> && ' + cmd + ' >> ' + log + ' 2>&1' : null;
+    return { cron: cron, fireAt: fireAt, when: when, issues: issues, warnings: warnings, taskId: taskId, app: app, cloud: cloud, command: cmd, crontab: crontab };
+  }
+
+  /* ── Dónde guardarlo (el desplegable de "Guardar agente") ── */
+  const SAVE_TARGETS = [
+    { id: 'local', emoji: '💻', label: 'Claude Code en esta computadora',
+      what: 'Guarda el archivo del agente en una carpeta de esta compu (la tuya o la de un proyecto).',
+      pros: 'Lo editás en su lugar desde "Mis agentes", con copia de seguridad. Todos los ajustes se aplican (conectores propios, modo de permisos, primer mensaje).',
+      limits: 'Vive solo en esta compu: no lo ves desde Cowork ni desde otra máquina ni en sesiones remotas.' },
+    { id: 'cowork', emoji: '☁️', label: 'Cowork, como plugin (para usarlo en remoto)',
+      what: 'Lo empaqueta como plugin y lo instalás en tu cuenta: queda sincronizado.',
+      pros: 'Lo tenés en Cowork, en tus otras computadoras y en sesiones remotas, sin copiar archivos. Se actualiza reinstalando el plugin.',
+      limits: 'Dentro de un plugin no se aplican: modo de permisos, controles automáticos (hooks), conectores definidos a mano y primer mensaje automático.' },
+    { id: 'other', emoji: '🧰', label: 'Otras formas',
+      what: 'Solo para esta sesión (--agents), para una carpeta de proyecto concreta o para toda la organización.',
+      pros: 'Útil para probar sin guardar nada, o para compartir con un equipo por el repositorio.',
+      limits: 'Cada una tiene su propio alcance: mirá la ruta que te muestro antes de crearlo.' },
+  ];
+
   return {
     DOCS: DOCS,
     COLORS: COLORS,
@@ -3045,6 +3338,15 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     signatureBlock: signatureBlock,
     extractSignature: extractSignature,
     withSignature: withSignature,
+    extractBlock: extractBlock, withBlock: withBlock,
+    emptyTeam: emptyTeam, cleanTeam: cleanTeam, teamActive: teamActive, teamBlockText: teamBlockText, withTeam: withTeam, extractTeam: extractTeam,
+    applyTeamTools: applyTeamTools, splitTeamTools: splitTeamTools,
+    ARTIFACT_PREFIX: ARTIFACT_PREFIX, ARTIFACT_MODES: ARTIFACT_MODES, artifactTools: artifactTools, allArtifactTools: allArtifactTools, artifactSlug: artifactSlug,
+    emptyArtifact: emptyArtifact, cleanArtifact: cleanArtifact, artifactActive: artifactActive, artifactBlockText: artifactBlockText,
+    withArtifact: withArtifact, extractArtifact: extractArtifact, applyArtifactTools: applyArtifactTools,
+    WEEKDAYS: WEEKDAYS, SCHEDULE_FREQS: SCHEDULE_FREQS, emptySchedule: emptySchedule, cleanSchedule: cleanSchedule,
+    scheduleCron: scheduleCron, scheduleFireAt: scheduleFireAt, scheduleText: scheduleText, scheduleOutputs: scheduleOutputs,
+    SAVE_TARGETS: SAVE_TARGETS,
     COLOR_EMOJI: COLOR_EMOJI,
     GLOSSARY: GLOSSARY,
     PLUGIN_IGNORED: PLUGIN_IGNORED,
@@ -3054,6 +3356,7 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     principalCommand: principalCommand,
     pluginFiles: pluginFiles,
     coworkInstallPrompt: coworkInstallPrompt,
+    pluginUpdatePrompt: pluginUpdatePrompt,
     zipFiles: zipFiles,
     suggest: suggest,
     PLAIN: PLAIN,
@@ -3116,6 +3419,7 @@ function emptyState() {
     toolsMode: 'inherit', tools: [], toolsExtra: '', disallowed: '',
     permissionMode: '', background: '', isolation: '', omitClaudeMd: '',
     skills: [], memory: '', initialPrompt: '', mcp: [], hooks: [], cacheTtl: '', expExtra: {},
+    team: S.emptyTeam(), artifact: S.emptyArtifact(), schedule: S.emptySchedule(),
     body: '', scope: 'project', seed: 0, unknown: {}, sigOn: false, sigFace: '', sigLines: 2, sigBold: false, sigEmoji: false, creature: 'cara', hat: 'auto', glasses: 'ninguno'
   };
 }
@@ -3148,7 +3452,7 @@ function toFrontmatter(s) {
   if (s.toolsMode === 'list') {
     var picked = S.TOOLS.map(function (t) { return t.name; }).filter(function (n) { return s.tools.indexOf(n) !== -1; });
     var extras = S.parseToolList(s.toolsExtra).filter(function (e) { return picked.indexOf(e) === -1; });
-    fm.tools = picked.concat(extras);
+    fm.tools = S.applyArtifactTools(S.applyTeamTools(picked.concat(extras), s.team), s.artifact);
   }
   var dis = S.parseToolList(s.disallowed);
   if (dis.length) fm.disallowedTools = dis;
@@ -3199,9 +3503,18 @@ function fromFrontmatter(fm, body) {
   var s = emptyState();
   var str = function (v) { return v === null || v === undefined ? '' : String(v); };
   s.name = str(fm.name); s.description = str(fm.description).trim();
+  // Las secciones que arma la Fábrica (firma, equipo, artefacto) se sacan de las instrucciones y vuelven a ser controles.
+  var ex = S.extractSignature(body || '');
+  var exTeam = S.extractTeam(ex.body), exArt = S.extractArtifact(exTeam.body);
+  if (exTeam.team) s.team = exTeam.team;
+  if (exArt.artifact) s.artifact = exArt.artifact;
   if (fm.tools !== undefined && fm.tools !== null) {
     s.toolsMode = 'list';
     var list = S.parseToolList(fm.tools);
+    var sp = S.splitTeamTools(list);
+    list = sp.tools;
+    if (sp.delegate.length && !s.team.delegate.length) s.team.delegate = sp.delegate.map(function (n) { return { name: n, when: '' }; });
+    if (S.artifactActive(s.artifact)) { var at = S.allArtifactTools(); list = list.filter(function (n) { return at.indexOf(n) === -1; }); }
     s.tools = list.filter(function (n) { return TOOL_NAMES[n]; });
     s.toolsExtra = list.filter(function (n) { return !TOOL_NAMES[n]; }).join(', ');
   }
@@ -3251,8 +3564,7 @@ function fromFrontmatter(fm, body) {
   } else if (fm.experimental !== undefined && fm.experimental !== null) rawUnknown.experimental = fm.experimental;
   Object.keys(fm).forEach(function (k) { if (S.FIELD_ORDER.indexOf(k) === -1) rawUnknown[k] = fm[k]; });
   s.unknown = rawUnknown;
-  var ex = S.extractSignature(body || '');
-  s.body = ex.body;
+  s.body = exArt.body;
   if (ex.face !== null) {
     s.sigOn = true; s.sigLines = ex.face.indexOf('\n') === -1 ? 1 : 2; s.sigBold = ex.bold; s.sigEmoji = ex.emoji;
     if (ex.look) { s.creature = ex.look.creature; s.hat = ex.look.hat; s.glasses = ex.look.glasses; }
@@ -3814,9 +4126,10 @@ function ctlLook() {
 }
 /** Cuerpo que se escribe en el archivo: instrucciones + (si está activa) la firma. */
 function fullBody() {
-  if (!st.sigOn) return S.withSignature(st.body, null);
+  var base = S.withArtifact(S.withTeam(st.body, st.team), st.artifact);
+  if (!st.sigOn) return S.withSignature(base, null);
   var fm = toFrontmatter(st);
-  return S.withSignature(st.body, chatFace(fm), fm.name || 'agente', sigOpts(fm));
+  return S.withSignature(base, chatFace(fm), fm.name || 'agente', sigOpts(fm));
 }
 /** Muestra la firma como se ve en el chat: la negrita de markdown se aplica, no se ven los asteriscos. */
 function showSig(el, text) {
@@ -4225,17 +4538,304 @@ function ctlMaxTurns() {
   ui.turnsImpl();
   return h('div', { class: 'stack' }, input, quick, impl);
 }
+/* ═════════════ Memoria, resumen de la conversación y "un solo chat por agente" ═════════════ */
+var MEM_WHERE = { user: '~/.claude/agent-memory/', project: '.claude/agent-memory/', local: '.claude/agent-memory-local/' };
 function memoryField() {
   var scopes = [
-    { value: 'project', title: 'Del proyecto', desc: 'Recuerda cosas de este proyecto y se comparte con el equipo.' },
+    { value: 'project', title: 'Del proyecto', desc: 'Recuerda cosas de este proyecto y se comparte con el equipo (va en el repositorio).' },
     { value: 'local', title: 'Del proyecto, solo mía', desc: 'Recuerda cosas de este proyecto, pero no se comparte.' },
     { value: 'user', title: 'Mía, en todos los proyectos', desc: 'Lleva lo aprendido a cualquier proyecto. No se comparte.' }];
   var cards = optCards('memory', 'memory', scopes);
+  var where = h('p', { class: 'mem-where', 'aria-live': 'polite' });
+  ui.memImpl = function () {
+    var name = toFrontmatter(st).name || '<nombre>';
+    where.textContent = '';
+    if (!st.memory) return;
+    where.append('Se guarda en la computadora donde corra el agente, en ', h('code', null, MEM_WHERE[st.memory] + name + '/'), ' (la lista de notas es ', h('code', null, 'MEMORY.md'), ').');
+  };
+  var info = h('div', { class: 'stack' },
+    where,
+    h('ul', { class: 'bullets' },
+      h('li', null, h('b', null, 'Qué guarda: '), 'las notas que el propio agente decide escribir (tus preferencias, correcciones, decisiones del proyecto). No guarda la conversación.'),
+      h('li', null, h('b', null, 'Cómo la usa: '), 'al arrancar lee el principio de MEMORY.md (hasta 200 líneas o 25 KB); lo demás lo abre cuando hace falta. Conviene pedirle en las instrucciones que la consulte antes de empezar y la actualice al terminar.'),
+      h('li', null, h('b', null, 'Qué suma: '), 'le agrega las herramientas Leer, Escribir y Editar, y funcionan también fuera de su carpeta de memoria. Si no querés eso, bloquealas en "Qué NO puede hacer".'),
+      h('li', null, h('b', null, 'Cuándo no anda: '), 'si la memoria automática de Claude Code está apagada, esta tampoco funciona.')));
   return featureField('memory', {
     isOn: function () { return !!st.memory; },
     turnOn: function () { st.memory = 'project'; var r = cards.querySelector('input[value="project"]'); if (r) r.checked = true; },
     turnOff: function () { st.memory = ''; },
-    body: cards
+    body: h('div', { class: 'stack' }, cards, info)
+  });
+}
+function compactField() {
+  var win = ctlNumber('autoCompactWindow', 'f-autoCompactWindow', '100000 o más', 100000, 10000);
+  var body = h('div', { class: 'stack' },
+    win,
+    h('p', { class: 'help' }, 'Cuántos "tokens" (pedacitos de texto) puede juntar la conversación antes de resumirse. Mínimo 100000. Un número más bajo resume antes: ahorra, pero se olvida el detalle antes.'),
+    h('p', { class: 'note soft' }, 'Solo cuenta cuando otro agente (o vos, con @) lo llama como ayudante. Si lo usás como tu conversación propia (claude --agent), este ajuste no hace nada: manda la configuración de la sesión (en Claude Code, el comando /autocompact).'));
+  return featureField('autoCompactWindow', {
+    isOn: function () { return st.autoCompactWindow !== ''; },
+    turnOn: function () { st.autoCompactWindow = '150000'; win.value = '150000'; }, turnOff: function () { st.autoCompactWindow = ''; win.value = ''; }, body: body
+  });
+}
+function ctlOneChat() {
+  var verdict = h('div', { class: 'verdict', 'aria-live': 'polite' });
+  ui.oneChat = function () {
+    var nm = toFrontmatter(st).name || 'mi-agente';
+    verdict.textContent = '';
+    var good = !!st.memory;
+    verdict.append(h('p', { class: good ? 'ok-line' : 'warn-line' }, good
+      ? '✔ Tiene memoria: lo que aprende queda en disco y sobrevive aunque cierres el chat o la conversación se resuma.'
+      : '⚠ No tiene memoria: cuando la conversación se resuma o la cierres, lo que hablaron se pierde o queda en un resumen. Prendé "Recordar entre conversaciones" si querés un chat largo.'));
+    var cmds = [
+      ['Empezar el chat de este agente', 'claude --agent ' + nm + ' --name "' + nm + '"'],
+      ['Volver al mismo chat otro día', 'claude --resume "' + nm + '"'],
+      ['Que toda esa carpeta arranque con este agente', '"agent": "' + nm + '"  (en .claude/settings.json)']];
+    verdict.append(h('ol', { class: 'steps-list' }, cmds.map(function (c) {
+      return h('li', null, c[0] + ': ', h('code', null, c[1]), ' ', h('button', { class: 'btn small', type: 'button', onclick: function () { copyText(c[1], 'Copiado'); } }, 'Copiar'));
+    })));
+  };
+  return h('div', { class: 'stack' },
+    h('p', { class: 'note soft' }, 'Sí se puede, si lo usás como tu conversación principal (no como ayudante de otro) y dejás que Claude resuma solo cuando se llena.'),
+    verdict,
+    h('p', { class: 'help' }, h('b', null, 'Qué pasa cuando se llena: '), 'Claude Code resume lo anterior y sigue (compactación automática), sin cortar el chat. Después del resumen siguen valiendo sus instrucciones y su memoria, y vuelve a leer hasta cinco de los archivos que tocó. Lo que se pierde es el detalle textual de lo hablado: citas exactas, resultados largos.'),
+    h('p', { class: 'help' }, h('b', null, 'Cuidado: '), 'un chat eterno se vuelve lento y caro. Cuando termina una tarea conviene limpiarlo (/clear) y dejar que la memoria lleve lo aprendido; si querés cuidar un tema al resumir, usá /compact seguido de qué conservar.'),
+    h('p', { class: 'help' }, h('b', null, 'En Cowork: '), 'instalalo como plugin y empezá el chat con su comando /<plugin>:principal; cada chat de Cowork es una conversación que podés retomar, y la memoria funciona igual.'));
+}
+
+/* ═════════════ Skills de tu cuenta: elegir cuáles trae precargadas ═════════════ */
+var skillsInv = [];
+function loadSkillsInventory() {
+  var el = document.getElementById('skills-inventory');
+  if (!el) return;
+  try { skillsInv = (JSON.parse(el.textContent).skills || []).filter(function (x) { return x && x.name; }); } catch (e) { skillsInv = []; }
+}
+var SK_GROUPS = [['user', 'Tus skills'], ['project', 'Del proyecto'], ['plugin', 'De plugins']];
+function ctlSkills() {
+  if (!skillsInv.length) {
+    return h('div', { class: 'stack' }, ctlTags('skills', 'f-skills', 'nombre de la skill y Enter'),
+      h('p', { class: 'help' }, 'Todavía no cargué tu lista de skills para elegirlas con un click. ' + (inViewerNow() ? 'Pedile a Claude: "abrí la Fábrica de agentes con mis skills".' : 'Abrí el estudio con node scripts/open-studio.js --open y las vas a ver acá.') + ' Mientras tanto escribí el nombre (las de plugins: plugin:skill).'));
+  }
+  var box = h('div', { class: 'stack' });
+  box.append(h('p', { class: 'note soft' }, 'Marcar una skill hace que el agente la traiga ya leída al arrancar: ocupa lugar en su memoria de trabajo (se cargan hasta 32). No marcarla no se la prohíbe: si tiene la herramienta Skill, igual puede buscarla y usarla cuando la necesite. Para que no use ninguna, sacale la herramienta Skill en "Qué puede usar".'));
+  var chips = h('ul', { class: 'tags', 'aria-label': 'Skills elegidas' });
+  var counter = h('p', { class: 'help', 'aria-live': 'polite' });
+  var search = h('input', { type: 'search', placeholder: 'Buscar entre ' + skillsInv.length + ' skills', 'aria-label': 'Buscar skills', autocomplete: 'off' });
+  var manual = h('input', { type: 'text', placeholder: 'Otra que no está en la lista: nombre y Enter', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Agregar una skill a mano' });
+  var boxes = {}, items = [], groups = [];
+  function toggle(ref, on) {
+    var i = st.skills.indexOf(ref);
+    if (on && i === -1) st.skills.push(ref);
+    if (!on && i !== -1) st.skills.splice(i, 1);
+    paint(); update();
+  }
+  function paint() {
+    chips.textContent = '';
+    st.skills.forEach(function (t) { chips.append(h('li', null, h('span', null, t), h('button', { type: 'button', 'aria-label': 'Quitar ' + t, onclick: function () { toggle(t, false); } }, '×'))); });
+    Object.keys(boxes).forEach(function (k) { boxes[k].checked = st.skills.indexOf(k) !== -1; });
+    counter.textContent = st.skills.length ? st.skills.length + (st.skills.length === 1 ? ' skill elegida' : ' skills elegidas') + (st.skills.length > 32 ? ': Claude solo carga las primeras 32.' : '.') : 'Ninguna elegida: el agente no trae nada precargado.';
+  }
+  var list = h('div', { class: 'sk-groups' });
+  SK_GROUPS.forEach(function (g) {
+    var inGroup = skillsInv.filter(function (x) { return x.scope === g[0]; });
+    if (!inGroup.length) return;
+    var ul = h('ul', { class: 'sk-list' });
+    inGroup.forEach(function (sk) {
+      var cb = h('input', { type: 'checkbox', disabled: !sk.preloadable, 'aria-describedby': 'sk-d-' + inGroup.indexOf(sk) + g[0] });
+      cb.addEventListener('change', function () { toggle(sk.ref, cb.checked); });
+      boxes[sk.ref] = cb;
+      var li = h('li', { class: 'sk-item', dataset: { q: (sk.ref + ' ' + sk.description).toLowerCase() } },
+        h('label', null, cb, h('span', { class: 'sk-t' }, h('b', null, sk.ref), h('small', { id: 'sk-d-' + inGroup.indexOf(sk) + g[0] }, cut(sk.description, 130)),
+          sk.preloadable ? null : h('small', { class: 'sk-no' }, 'Solo la invocás vos: no se puede precargar.'))));
+      items.push(li); ul.append(li);
+    });
+    var det = h('details', { class: 'sk-group', open: g[0] === 'user' }, h('summary', null, g[1] + ' · ' + inGroup.length), ul);
+    det._open = g[0] === 'user'; groups.push(det);
+    list.append(det);
+  });
+  search.addEventListener('input', function () {
+    var q = search.value.trim().toLowerCase();
+    items.forEach(function (li) { li.hidden = !!q && li.dataset.q.indexOf(q) === -1; });
+    groups.forEach(function (d) { d.hidden = !d.querySelector('.sk-item:not([hidden])'); if (q) d.open = true; else d.open = d._open; });
+  });
+  function addManual() {
+    var v = manual.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    v.forEach(function (x) { if (st.skills.indexOf(x) === -1) st.skills.push(x); });
+    manual.value = ''; paint(); update();
+  }
+  manual.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addManual(); } });
+  manual.addEventListener('blur', function () { if (manual.value.trim()) addManual(); });
+  ui.syncSkills = paint;
+  box.append(chips, counter, search, list, manual);
+  paint();
+  return box;
+}
+
+/* ═════════════ Trabajo en equipo: delegar y pasar el resultado ═════════════ */
+var BUILTIN_AGENTS = [
+  { ref: 'Explore', description: 'Busca y lee archivos (solo mira).', group: 'builtin' },
+  { ref: 'Plan', description: 'Arma planes de trabajo sin tocar nada.', group: 'builtin' },
+  { ref: 'general-purpose', description: 'Ayudante general para tareas largas o con muchos pasos.', group: 'builtin' }];
+function availableAgents() {
+  var me = (toFrontmatter(st).name || '').trim(), seen = {}, out = [];
+  myAgents.forEach(function (a) {
+    if (!a || !a.name || a.broken) return;
+    var ref = (a.scope === 'plugin' && a.plugin ? a.plugin + ':' : '') + a.name;
+    if (seen[ref] || (a.scope !== 'plugin' && a.name === me)) return;
+    seen[ref] = true;
+    out.push({ ref: ref, description: a.description || '', group: a.scope === 'plugin' ? 'plugin' : 'mine' });
+  });
+  BUILTIN_AGENTS.forEach(function (b) { if (!seen[b.ref]) { seen[b.ref] = true; out.push(b); } });
+  return out;
+}
+function teamNote() {
+  var p = h('p', { class: 'note', hidden: true });
+  p.textContent = 'Este agente hereda todas las herramientas, incluida Agent: puede llamar a cualquiera. Lo que elijas acá se lo pedimos en las instrucciones, pero no lo limita. Para limitarlo de verdad, pasalo a "Solo estas herramientas" en "Qué puede usar".';
+  (ui.teamNotes = ui.teamNotes || []).push(p);
+  return p;
+}
+function ctlDelegate() {
+  var box = h('div', { class: 'stack' });
+  box.append(h('p', { class: 'note soft' }, 'Cómo funciona: usa la herramienta Agent para llamar a otro agente como ayudante, le pasa el pedido y recibe su informe. Se suma Agent(…) a sus herramientas y se lo explicamos en sus instrucciones. La lista solo limita a quién puede llamar cuando este agente es el asistente principal (claude --agent o /<plugin>:principal); como ayudante de otro, puede llamar a cualquiera, hasta tres niveles. Cada ayudante suma costo.'));
+  var list = h('ul', { class: 'tm-list' });
+  var manual = h('input', { type: 'text', placeholder: 'Otro agente que no está en la lista: nombre y Enter', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Agregar un agente a mano' });
+  function find(ref) { for (var i = 0; i < st.team.delegate.length; i++) if (st.team.delegate[i].name === ref) return i; return -1; }
+  function render() {
+    list.textContent = '';
+    var avail = availableAgents(), refs = {};
+    avail.forEach(function (a) { refs[a.ref] = true; });
+    st.team.delegate.forEach(function (d) { if (!refs[d.name]) avail.push({ ref: d.name, description: '', group: 'manual' }); });
+    var labels = { mine: 'Tuyo', plugin: 'De un plugin', builtin: 'Incluido en Claude Code', manual: 'A mano' };
+    avail.forEach(function (a, n) {
+      var i = find(a.ref), on = i !== -1;
+      var cb = h('input', { type: 'checkbox', checked: on, id: 'tm-d-' + n, 'aria-label': 'Puede llamar a ' + a.ref });
+      var when = h('input', { type: 'text', class: 'tm-when', placeholder: 'Cuándo lo llama (opcional). Ej: para revisar el texto antes de enviarlo', value: on ? st.team.delegate[i].when : '', autocomplete: 'off', 'aria-label': 'Cuándo llama a ' + a.ref });
+      when.hidden = !on;
+      cb.addEventListener('change', function () {
+        var k = find(a.ref);
+        if (cb.checked && k === -1) st.team.delegate.push({ name: a.ref, when: '' });
+        if (!cb.checked && k !== -1) st.team.delegate.splice(k, 1);
+        when.hidden = !cb.checked; update();
+      });
+      when.addEventListener('input', function () { var k = find(a.ref); if (k !== -1) { st.team.delegate[k].when = when.value; update(); } });
+      list.append(h('li', { class: 'tm-row' }, h('label', { for: 'tm-d-' + n }, cb, h('span', { class: 'tm-t' }, h('b', null, a.ref), h('small', null, [labels[a.group], a.description ? cut(a.description, 110) : ''].filter(Boolean).join(' · ')))), when));
+    });
+  }
+  function addManual() {
+    manual.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (x) { if (find(x) === -1) st.team.delegate.push({ name: x, when: '' }); });
+    manual.value = ''; render(); update();
+  }
+  manual.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addManual(); } });
+  manual.addEventListener('blur', function () { if (manual.value.trim()) addManual(); });
+  ui.syncTeam = render;
+  render();
+  if (!myAgents.length) box.append(h('p', { class: 'help' }, 'Todavía no cargué tus agentes: ' + (inViewerNow() ? 'pedile a Claude "abrí la Fábrica de agentes con mis agentes" para elegirlos de la lista.' : 'abrí el estudio con node scripts/open-studio.js --open para elegirlos de la lista.') + ' Mientras tanto podés escribir su nombre.'));
+  box.append(list, manual, teamNote());
+  return box;
+}
+function ctlReportTo() {
+  var sel = h('select', { id: 'f-reportTo', 'aria-label': 'Agente al que le pasa el resultado' });
+  function fill() {
+    sel.textContent = '';
+    sel.append(h('option', { value: '' }, 'Nadie: le devuelve el resultado a quien lo llamó'));
+    var seen = {};
+    availableAgents().forEach(function (a) { seen[a.ref] = true; sel.append(h('option', { value: a.ref }, a.ref + (a.group === 'builtin' ? ' (incluido en Claude Code)' : ''))); });
+    if (st.team.report && !seen[st.team.report]) sel.append(h('option', { value: st.team.report }, st.team.report));
+    sel.value = st.team.report || '';
+  }
+  sel.addEventListener('change', function () { st.team.report = sel.value; what.hidden = !sel.value; update(); });
+  var what = h('input', { type: 'text', value: st.team.reportWhat, placeholder: 'Qué le entrega (opcional). Ej: el borrador y las fuentes que usó', autocomplete: 'off', 'aria-label': 'Qué le entrega' });
+  what.hidden = !st.team.report;
+  what.addEventListener('input', function () { st.team.reportWhat = what.value; update(); });
+  ui.syncReport = function () { fill(); what.hidden = !st.team.report; };
+  fill();
+  return h('div', { class: 'stack' },
+    h('p', { class: 'note soft' }, 'Un agente que trabaja como ayudante siempre le contesta a quien lo llamó: no puede mandar un mensaje "al costado" a otro. Lo que sí puede es llamar a ese otro agente con su resultado antes de contestar (por ejemplo, de investigador a redactor). Eso es lo que activa esta opción: se lo indicamos en sus instrucciones y se le suma la herramienta Agent.'),
+    sel, what, teamNote());
+}
+
+/* ═════════════ Artefacto que el agente mantiene actualizado ═════════════ */
+function ctlArtifact() {
+  var link = h('input', { type: 'text', id: 'f-artifact-link', value: st.artifact.link, placeholder: 'Pegá el link del artefacto (claude.ai/artifact/…) o su identificador', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'art-msg' });
+  var msg = h('p', { class: 'help', id: 'art-msg', 'aria-live': 'polite' });
+  var what = h('textarea', { rows: '2', placeholder: 'Qué va en esa página. Ej: el tablero de ventas de la semana, con una tabla por vendedor' }); what.value = st.artifact.what;
+  var tools = h('p', { class: 'help' });
+  function paint() {
+    var slug = S.artifactSlug(st.artifact.link);
+    msg.style.color = st.artifact.link && !slug ? 'var(--warn)' : '';
+    msg.textContent = !st.artifact.link ? 'Abrí el artefacto en Claude y copiá su dirección.' : (slug ? 'Artefacto detectado: ' + slug : 'No encuentro un identificador en eso: pegá el link completo del artefacto.');
+    tools.textContent = S.artifactActive(st.artifact) ? (st.toolsMode === 'list' ? 'Se suman a sus herramientas: ' : 'Hereda todas las herramientas, así que ya las tiene: ') + S.artifactTools(st.artifact).join(', ') + '.' : '';
+  }
+  link.addEventListener('input', function () { st.artifact.link = link.value; paint(); update(); });
+  what.addEventListener('input', function () { st.artifact.what = what.value; update(); });
+  var modes = h('div', { class: 'opt-cards' });
+  Object.keys(S.ARTIFACT_MODES).forEach(function (k) {
+    var inp = h('input', { type: 'radio', name: 'f-artifact-mode', value: k, checked: st.artifact.mode === k });
+    inp.addEventListener('change', function () { st.artifact.mode = k; paint(); update(); });
+    modes.append(h('label', { class: 'opt' }, inp, h('span', { class: 'c' }, h('b', null, S.ARTIFACT_MODES[k].label), h('small', null, S.ARTIFACT_MODES[k].what))));
+  });
+  ui.syncArtifact = paint;
+  paint();
+  return h('div', { class: 'stack' },
+    h('p', { class: 'note soft' }, 'Sí se puede: el agente usa las herramientas de artefactos de Claude para leer la página y publicar una versión nueva cada vez que termina. Necesita el conector de artefactos de Claude (viene con la app de escritorio y Cowork; en Claude Code por terminal puede no estar). No puede cambiar quién ve la página: eso lo decidís vos.'),
+    h('label', { for: 'f-artifact-link' }, 'Link del artefacto'), link, msg,
+    h('label', null, 'Qué va en la página'), what, modes, tools);
+}
+
+/* ═════════════ Despertarlo a una hora + primer mensaje ═════════════ */
+function ctlSchedule() {
+  var sc = st.schedule;
+  function sel(id, label, opts, get, set) {
+    var el = h('select', { id: id, 'aria-label': label });
+    opts.forEach(function (o) { el.append(h('option', { value: String(o[0]) }, o[1])); });
+    el.value = String(get());
+    el.addEventListener('change', function () { set(el.value); paint(); update(); });
+    return el;
+  }
+  var freq = sel('f-sch-freq', 'Con qué frecuencia', S.SCHEDULE_FREQS.map(function (f) { return [f.id, f.label]; }), function () { return sc.freq; }, function (v) { sc.freq = v; });
+  var time = h('input', { type: 'time', id: 'f-sch-time', value: sc.time, 'aria-label': 'A qué hora' });
+  var day = sel('f-sch-day', 'Qué día', S.WEEKDAYS.map(function (d, i) { return [i, d]; }), function () { return sc.day; }, function (v) { sc.day = Number(v); });
+  var every = sel('f-sch-every', 'Cada cuántas horas', [1, 2, 3, 4, 6, 8, 12].map(function (n) { return [n, n === 1 ? 'cada hora' : 'cada ' + n + ' horas']; }), function () { return sc.every; }, function (v) { sc.every = Number(v); });
+  var date = h('input', { type: 'date', id: 'f-sch-date', value: sc.date, 'aria-label': 'Qué día' });
+  time.addEventListener('input', function () { sc.time = time.value; paint(); update(); });
+  date.addEventListener('input', function () { sc.date = date.value; paint(); update(); });
+  var summary = h('p', { class: 'sch-sum', 'aria-live': 'polite' });
+  var promptLine = h('p', { class: 'help' });
+  var warns = h('div', { class: 'stack' });
+  var out = h('div', { class: 'stack' });
+  function paint() {
+    day.hidden = sc.freq !== 'weekly'; every.hidden = sc.freq !== 'hours'; date.hidden = sc.freq !== 'once';
+    time.setAttribute('aria-label', sc.freq === 'hours' ? 'En qué minuto de la hora' : 'A qué hora');
+    var fm = toFrontmatter(st), pr = (st.initialPrompt || '').trim();
+    var o = S.scheduleOutputs(sc, { agentRef: fm.name || '', prompt: pr, permissionMode: fm.permissionMode, tzOffsetMin: -new Date().getTimezoneOffset() });
+    summary.textContent = 'Se despierta ' + o.when + '.';
+    promptLine.textContent = pr ? 'Al despertarlo le dice (es el "Primer mensaje automático", de la sección de arriba): «' + cut(pr, 160) + '»' : 'Todavía no escribiste qué hace al despertar: completá "Primer mensaje automático" en esta misma sección. Sin eso se despierta con un pedido genérico.';
+    warns.textContent = '';
+    o.issues.concat(o.warnings).forEach(function (w, i) { warns.append(h('p', { class: i < o.issues.length ? 'note err' : 'note' }, w)); });
+    out.textContent = '';
+    out.append(
+      h('div', { class: 'cr-way' }, h('h4', null, 'En la app de Claude (Cowork o escritorio)'),
+        h('p', { class: 'help' }, 'Crea una tarea programada. Corre mientras la app esté abierta y la compu prendida; si estaba cerrada, corre al abrirla. Pegale esto a Claude y la arma por vos.'),
+        h('button', { class: 'btn small primary', type: 'button', disabled: !!o.issues.length, onclick: function () { copyText(o.app, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar pedido para Claude')),
+      h('div', { class: 'cr-way' }, h('h4', null, 'En la nube (rutina de Claude Code)'),
+        h('p', { class: 'help' }, 'Corre en los servidores de Anthropic aunque tu compu esté apagada, pero no ve tu carpeta ~/.claude: el agente tiene que estar en el repositorio (.claude/agents) o venir en un plugin de tu cuenta, y sus conectores tienen que estar habilitados en la nube.'),
+        h('button', { class: 'btn small', type: 'button', disabled: !!o.issues.length, onclick: function () { copyText(o.cloud, 'Copiado: pegalo en Claude Code'); } }, 'Copiar pedido para /schedule')),
+      h('div', { class: 'cr-way' }, h('h4', null, 'En esta computadora (terminal)'),
+        h('p', { class: 'help' }, 'Corre el agente como conversación principal, sin pantalla (claude -p). Para repetirlo usá el programador de tu sistema: cron en Mac y Linux, el Programador de tareas en Windows.'),
+        h('pre', { class: 'code' }, o.command + (o.crontab ? '\n\n# crontab -e:\n' + o.crontab : '')),
+        h('div', { class: 'row-actions', style: 'justify-content:flex-start' },
+          h('button', { class: 'btn small', type: 'button', onclick: function () { copyText(o.command, 'Comando copiado'); } }, 'Copiar comando'),
+          o.crontab ? h('button', { class: 'btn small', type: 'button', onclick: function () { copyText(o.crontab, 'Línea de cron copiada'); } }, 'Copiar línea de cron') : null)));
+  }
+  ui.paintSchedule = paint;
+  var body = h('div', { class: 'stack' },
+    h('div', { class: 'sch-grid' }, freq, day, every, date, h('label', { class: 'sch-at', for: 'f-sch-time' }, 'a las'), time),
+    summary, promptLine, warns, out);
+  paint();
+  return featureField('schedule', {
+    isOn: function () { return !!st.schedule.on; },
+    turnOn: function () { st.schedule.on = true; }, turnOff: function () { st.schedule.on = false; },
+    body: body
   });
 }
 
@@ -4320,28 +4920,10 @@ function advancedFields() {
   fields.push(featureField('isolation', { isOn: function () { return st.isolation === 'worktree'; }, turnOn: function () { st.isolation = 'worktree'; }, turnOff: function () { st.isolation = ''; } }));
   fields.push(featureField('background', { isOn: function () { return st.background === 'true'; }, turnOn: function () { st.background = 'true'; }, turnOff: function () { st.background = ''; } }));
   fields.push(featureField('omitClaudeMd', { isOn: function () { return st.omitClaudeMd === 'true'; }, turnOn: function () { st.omitClaudeMd = 'true'; }, turnOff: function () { st.omitClaudeMd = ''; } }));
-  fields.push(fieldBlock('skills', ctlTags('skills', 'f-skills', 'nombre de la skill y Enter')));
-  var ip = ctlText('initialPrompt', 'f-initialPrompt', 'Ej: Revisá los pendientes de hoy y resumilos.', 2);
-  var ipAssist = assistPanel('initialPrompt', {
-    ph: 'Ej: que al arrancar revise los pendientes del día y arme un resumen',
-    help: 'Contale a Claude qué debería hacer el agente apenas arranca:',
-    get: function () { return st.initialPrompt; },
-    set: function (t) { st.initialPrompt = t; ip.value = t; }
-  });
-  fields.push(featureField('initialPrompt', {
-    isOn: function () { return !!st.initialPrompt.trim(); },
-    turnOn: function () { /* se escribe en el campo */ }, turnOff: function () { st.initialPrompt = ''; ip.value = ''; },
-    body: h('div', { class: 'stack' }, ipAssist, ip)
-  }));
   fields.push(fieldBlock('hooks', ctlHooks()));
   var inline = fieldBlock('mcpServers', ctlMcpInline(), null, { label: 'Conectores definidos a mano', what: 'Para definir un conector nuevo (comando o URL) que no esté en tu lista. Los de tu lista se eligen en la sección "Conectores".', noTech: true });
   inline.dataset.field = 'mcpServers-inline';
   fields.push(inline);
-  var win = ctlNumber('autoCompactWindow', 'f-autoCompactWindow', '100000 o más', 100000, 10000);
-  fields.push(featureField('autoCompactWindow', {
-    isOn: function () { return st.autoCompactWindow !== ''; },
-    turnOn: function () { st.autoCompactWindow = '150000'; win.value = '150000'; }, turnOff: function () { st.autoCompactWindow = ''; win.value = ''; }, body: win
-  }));
   var ttlImpl = h('p', { class: 'impl', 'aria-live': 'polite' });
   ui.ttlImpl = function () { ttlImpl.textContent = st.cacheTtl === '5m' ? '5 minutos: lo normal. Si el agente trabaja de corrido, alcanza y es lo más barato.' : (st.cacheTtl === '1h' ? '1 hora: conviene si trabaja con pausas largas (espera respuestas, corre en segundo plano). Guardar la caché cuesta un poco más, pero se ahorra al retomar.' : ''); };
   var ttl = h('div', { class: 'stack' }, seg('experimental', 'cacheTtl', [['5m', '5 minutos'], ['1h', '1 hora']]), ttlImpl);
@@ -4350,6 +4932,20 @@ function advancedFields() {
     turnOn: function () { st.cacheTtl = '1h'; var r = ttl.querySelector('input[value="1h"]'); if (r) r.checked = true; }, turnOff: function () { st.cacheTtl = ''; }, body: ttl
   }));
   return fields;
+}
+function initialPromptField() {
+  var ip = ctlText('initialPrompt', 'f-initialPrompt', 'Ej: Revisá los pendientes de hoy y resumilos.', 2);
+  var ipAssist = assistPanel('initialPrompt', {
+    ph: 'Ej: que al arrancar revise los pendientes del día y arme un resumen',
+    help: 'Contale a Claude qué debería hacer el agente apenas arranca:',
+    get: function () { return st.initialPrompt; },
+    set: function (t) { st.initialPrompt = t; ip.value = t; }
+  });
+  return featureField('initialPrompt', {
+    isOn: function () { return !!st.initialPrompt.trim(); },
+    turnOn: function () { /* se escribe en el campo */ }, turnOff: function () { st.initialPrompt = ''; ip.value = ''; },
+    body: h('div', { class: 'stack' }, h('p', { class: 'note soft' }, 'Ojo: se manda solo cuando el agente es la conversación principal (claude --agent), y dentro de un plugin no se aplica. Cuando lo programás en la app de Claude o en la nube, este mensaje viaja en la tarea.'), ipAssist, ip)
+  });
 }
 function ctlText(prop, id, ph, rows) {
   var el = rows ? h('textarea', { id: id, rows: String(rows), placeholder: ph }) : h('input', { type: 'text', id: id, placeholder: ph, autocomplete: 'off' });
@@ -4381,11 +4977,28 @@ function buildForm() {
     fieldBlock('tools', ctlTools()),
     fieldBlock('disallowedTools', ctlBlocked(), null, { label: 'Qué NO puede hacer' })]));
   root.append(section('con', 'Conectores a otras apps', 'Correo, calendario, tickets…', false, fieldBlock('mcpServers', ctlMcpPicker())));
-  root.append(section('cost', 'Calidad, costo y memoria', 'Qué tan bien y qué tan caro trabaja', false, [
+  root.append(section('know', 'Lo que sabe y lo que mantiene', 'Skills precargadas y artefactos', false, [
+    fieldBlock('skills', ctlSkills(), 'f-skills'),
+    featureField('artifact', {
+      isOn: function () { return S.artifactActive(st.artifact); },
+      turnOn: function () { /* se completa con el link */ },
+      turnOff: function () { st.artifact = S.emptyArtifact(); if (ui.syncArtifact) ui.syncArtifact(); var l = document.getElementById('f-artifact-link'); if (l) l.value = ''; },
+      body: ctlArtifact()
+    })]));
+  root.append(section('team', 'Trabajo en equipo', 'Pasarle trabajo a otros agentes y entregarles su resultado', false, [
+    fieldBlock('delegate', ctlDelegate(), null, { noTech: true }),
+    fieldBlock('reportTo', ctlReportTo(), 'f-reportTo', { noTech: true })]));
+  root.append(section('cost', 'Calidad y costo', 'Qué tan bien y qué tan caro trabaja', false, [
     fieldBlock('model', ctlModel()),
     fieldBlock('effort', ctlEffort()),
-    fieldBlock('maxTurns', ctlMaxTurns(), 'f-maxTurns'),
-    memoryField()]));
+    fieldBlock('maxTurns', ctlMaxTurns(), 'f-maxTurns')]));
+  root.append(section('mem', 'Memoria y conversaciones largas', 'Qué recuerda y si puede tener un solo chat', false, [
+    memoryField(),
+    compactField(),
+    fieldBlock('oneChat', ctlOneChat(), null, { label: '¿Puedo usar un solo chat por agente?', what: 'Cómo tener una conversación larga y continua con este agente sin que se pierda lo importante.', noTech: true, noRisk: true })]));
+  root.append(section('when', 'Cuándo arranca', 'Primer mensaje y horarios', false, [
+    initialPromptField(),
+    ctlSchedule()]));
   root.append(section('adv', 'Ajustes avanzados', 'Para quien ya sabe qué hace cada opción', false, [
     h('p', { class: 'sec-intro' }, 'Todo arranca apagado. Prendé solo lo que entiendas: cada opción explica qué cambia, y "Detalle técnico" muestra el nombre real en el archivo.')].concat(advancedFields()), 'adv'));
   makeSteps(root);
@@ -4413,12 +5026,24 @@ function stepValue(key, fm) {
     case 'effort': return def ? fm.effort : 'por defecto';
     case 'maxTurns': return def ? fm.maxTurns + ' pasos' : 'sin límite';
     case 'memory': return def ? fm.memory : 'sin memoria';
+    case 'skills': return Array.isArray(fm.skills) && fm.skills.length ? fm.skills.length + (fm.skills.length === 1 ? ' precargada' : ' precargadas') : 'ninguna';
+    case 'artifact': return S.artifactActive(st.artifact) ? 'conectado' : 'ninguno';
+    case 'delegate': var dn = S.cleanTeam(st.team).delegate.length; return dn ? dn + (dn === 1 ? ' agente' : ' agentes') : 'a nadie';
+    case 'reportTo': return S.cleanTeam(st.team).report || 'a nadie';
+    case 'autoCompactWindow': return def ? String(fm.autoCompactWindow) : 'automático';
+    case 'schedule': return st.schedule.on ? S.scheduleText(st.schedule) : 'no programado';
+    case 'oneChat': return st.memory ? 'sí, con memoria' : 'activá la memoria';
     default: return def ? 'activado' : 'apagado';
   }
 }
 function stepIsSet(key, fm) {
   if (key === 'signature') return st.sigOn;
   if (key === 'scope' || key === 'look' || key === 'power') return true;
+  if (key === 'artifact') return S.artifactActive(st.artifact);
+  if (key === 'delegate') return S.cleanTeam(st.team).delegate.length > 0;
+  if (key === 'reportTo') return !!S.cleanTeam(st.team).report;
+  if (key === 'schedule') return !!st.schedule.on;
+  if (key === 'oneChat') return false;
   if (key === 'body') return !!st.body.trim();
   return fm[key] !== undefined;
 }
@@ -4452,7 +5077,7 @@ function goNext(f) {
   }
   sec.open = false;
   $('#btn-create').focus();
-  toast('¡Listo! Revisá el resumen y tocá "Crear agente". Los ajustes avanzados son opcionales.');
+  toast('¡Listo! Revisá el resumen y tocá "Guardar agente". Los ajustes avanzados son opcionales.');
 }
 function makeSteps(root) {
   root.querySelectorAll('.sec').forEach(function (sec) {
@@ -4673,7 +5298,9 @@ function refresh() {
   var agent = { frontmatter: fm, body: fullBody() };
   paintSignature();
   paintSteps();
-  ['effortImpl', 'turnsImpl', 'ttlImpl'].forEach(function (k) { if (ui[k]) ui[k](); });
+  ['effortImpl', 'turnsImpl', 'ttlImpl', 'memImpl', 'oneChat', 'paintSchedule'].forEach(function (k) { if (ui[k]) ui[k](); });
+  var inheritsTools = st.toolsMode === 'inherit' && S.teamActive(st.team);
+  (ui.teamNotes || []).forEach(function (p) { p.hidden = !inheritsTools; });
   lastMd = S.emitAgentFile(agent);
   lastJson = JSON.stringify(S.toCliJson(agent), null, 2);
   diags = S.sortDiagnostics(S.validate(agent, { scope: st.scope }));
@@ -4689,7 +5316,7 @@ function refresh() {
   if (ui.renderPower) ui.renderPower(fm);
   if (editing && editing.baseline === null) editing.baseline = lastMd;
   paintEditBar();
-  var advKeys = ['permissionMode', 'background', 'omitClaudeMd', 'isolation', 'autoCompactWindow', 'skills', 'initialPrompt', 'hooks', 'experimental'];
+  var advKeys = ['permissionMode', 'background', 'omitClaudeMd', 'isolation', 'hooks', 'experimental'];
   var advN = advKeys.filter(function (k) { return fm[k] !== undefined; }).length;
   if (Array.isArray(fm.mcpServers) && fm.mcpServers.some(function (e) { return typeof e !== 'string'; })) advN++;
   var advEl = document.getElementById('adv-count');
@@ -4838,6 +5465,7 @@ function fileName() { return (toFrontmatter(st).name || 'agente') + '.md'; }
 
 /* ═════════════ Crear: guardar el archivo donde corresponde ═════════════ */
 var lastCreated = null;
+var lastSaveMode = 'local';
 function inViewerNow() { return !!(window.claude && typeof window.claude.use === 'function'); }
 function heredocTag(text, base) { var tag = base, n = 0; while (text.split('\n').indexOf(tag) !== -1) tag = base + '_' + (++n); return tag; }
 function shQuote(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
@@ -4872,20 +5500,37 @@ async function saveToFolder(name, scope, md, out, overwrite) {
     var w = await fh.createWritable(); await w.write(md); await w.close();
     lastCreated = trail + '/' + name + '.md';
     toast('Agente creado en ' + lastCreated);
-    openCreate();
+    openCreate(lastSaveMode);
   } catch (e) {
     if (e && e.name === 'AbortError') return;
     out.append(h('p', { class: 'help', style: 'color:var(--err)' }, 'El navegador no dejó escribir en esa carpeta (' + (e && e.name || 'error') + '). Usá el comando de la terminal.'));
   }
 }
-function openCreate() {
+function saveTarget(mode) { return S.SAVE_TARGETS.filter(function (t) { return t.id === mode; })[0]; }
+function modeScopes(mode) { return mode === 'local' ? ['user', 'project'] : (mode === 'other' ? ['project', 'plugin', 'managed', 'cli'] : []); }
+function openCreate(mode) {
+  if (typeof mode !== 'string') mode = lastSaveMode || 'local';
+  lastSaveMode = mode;
   var fm = toFrontmatter(st), name = fm.name || '', scope = st.scope;
+  var allowed = modeScopes(mode);
+  if (allowed.length && allowed.indexOf(scope) === -1) scope = allowed[0];
   var path = S.agentPath(name, scope);
   var body = $('#create-body'); body.textContent = '';
+  var tgt = saveTarget(mode);
+  $('#create-title').textContent = tgt.emoji + ' ' + tgt.label;
+  body.append(h('p', { class: 'help' }, tgt.what + ' ' + tgt.pros),
+    h('p', { class: 'help', style: 'color:var(--warn)' }, 'Ojo: ' + tgt.limits));
+  if (allowed.length) {
+    var seg = h('div', { class: 'cr-seg', role: 'group', 'aria-label': 'Quién puede usarlo' });
+    allowed.forEach(function (k) {
+      seg.append(h('button', { class: 'btn small', type: 'button', 'aria-pressed': String(k === scope), title: S.SCOPE_PLAIN[k].what, onclick: function () { st.scope = k; persist(); refresh(); openCreate(mode); } }, S.SCOPE_PLAIN[k].label));
+    });
+    body.append(seg);
+  }
   var errs = diags.filter(function (d) { return d.level === 'error'; });
-  body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, S.SCOPE_PLAIN[scope].label + ' · se guarda en'), h('code', null, path),
+  if (mode !== 'cowork') body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, S.SCOPE_PLAIN[scope].label + ' · se guarda en'), h('code', null, path),
     h('button', { class: 'btn small', type: 'button', onclick: function () { copyText(path, 'Ruta copiada'); } }, 'Copiar ruta')));
-  if (lastCreated && lastCreated.split('/').pop() === name + '.md') {
+  if (mode !== 'cowork' && lastCreated && lastCreated.split('/').pop() === name + '.md') {
     body.append(h('div', { class: 'cr-done' }, h('p', null, h('strong', null, 'Listo: '), 'quedó en ', h('code', null, lastCreated)),
       h('p', { class: 'help' }, 'Para probarlo abrí Claude Code en ese proyecto y escribí /agents, o pedile "usá el agente ' + name + ' para…". También: claude --agent ' + name)));
   }
@@ -4895,7 +5540,7 @@ function openCreate() {
       h('button', { class: 'btn small', type: 'button', onclick: function () { $('#create-dlg').close(); $('#tab-check').click(); if (errs[0] && errs[0].field) focusField(errs[0].field); } }, 'Ir a corregir')));
     $('#create-dlg').showModal(); return;
   }
-  if (scope === 'cli') {
+  if (mode !== 'cowork' && scope === 'cli') {
     var cmd = 'claude --agents ' + shQuote(JSON.stringify(S.toCliJson({ frontmatter: fm, body: fullBody() })));
     body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Arrancá la sesión con este comando'),
       h('p', { class: 'help' }, 'Este destino no guarda archivo: el agente vive mientras dure esa sesión de Claude Code.'),
@@ -4903,7 +5548,7 @@ function openCreate() {
     $('#create-dlg').showModal(); return;
   }
   // 0. Como plugin (Cowork y Claude Code)
-  (function () {
+  if (mode === 'cowork') (function () {
     var pName = h('input', { type: 'text', id: 'cr-plugin-name', value: name, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'cr-plugin-msg' });
     var pAuthor = h('input', { type: 'text', id: 'cr-plugin-author', value: st.pluginAuthor || '', placeholder: 'Opcional: tu nombre o el de tu empresa', autocomplete: 'off' });
     var pCmd = h('input', { type: 'checkbox', id: 'cr-plugin-cmd', checked: st.pluginCommand !== false });
@@ -4946,14 +5591,14 @@ function openCreate() {
   })();
   var where = scope === 'user' ? 'en cualquier carpeta (va a tu usuario)' : (scope === 'plugin' ? 'parado en la carpeta raíz del plugin' : 'parado en la carpeta raíz del proyecto');
   // 1. Carpeta directa (solo navegadores que lo permiten, fuera del visor de Claude)
-  if (scope !== 'managed' && !inViewerNow() && typeof window.showDirectoryPicker === 'function') {
+  if (mode !== 'cowork' && scope !== 'managed' && !inViewerNow() && typeof window.showDirectoryPicker === 'function') {
     var out = h('div');
     body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Guardarlo directo en la carpeta'),
       h('p', { class: 'help' }, scope === 'user' ? 'Elegí tu carpeta de usuario o directamente la carpeta .claude. Creo .claude/agents si no existe.' : 'Elegí la carpeta raíz del ' + (scope === 'plugin' ? 'plugin' : 'proyecto') + '. Creo .claude/agents si no existe y no piso nada sin avisar.'),
       h('button', { class: 'btn small primary', type: 'button', onclick: function () { saveToFolder(name, scope, lastMd, out, false); } }, 'Elegir carpeta y crear'), out));
   }
   // 2. Terminal
-  if (scope !== 'managed') {
+  if (mode !== 'cowork' && scope !== 'managed') {
     var shells = { bash: bashCommand(name, scope, lastMd), ps: psCommand(name, scope, lastMd) };
     var isWin = /Win/i.test(navigator.platform || navigator.userAgent || '');
     var cur = isWin ? 'ps' : 'bash';
@@ -4970,7 +5615,7 @@ function openCreate() {
       seg, pre, h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(shells[cur], 'Comando copiado: pegalo en la terminal'); } }, 'Copiar comando')));
   }
   // 3. Claude
-  body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo cree Claude'),
+  if (mode !== 'cowork') body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo cree Claude'),
     h('p', { class: 'help' }, scope === 'managed' ? 'Los agentes de toda la organización los instala TI en la carpeta de configuración administrada. Pasale esto a quien la maneja, o pedíselo a Claude.' : 'Pegalo en Claude Code (o en un chat con tu carpeta conectada): lo guarda en esa ruta, te avisa si ya existe y lo valida.'),
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn small', type: 'button', onclick: function () { $('#btn-copy-claude').click(); } }, 'Copiar para Claude'),
@@ -4979,12 +5624,40 @@ function openCreate() {
   $('#create-dlg').showModal();
 }
 
+/* ═════════════ Menú desplegable de "Guardar agente" ═════════════ */
+function initCreateMenu() {
+  var btn = $('#btn-create'), menu = $('#create-menu');
+  S.SAVE_TARGETS.forEach(function (t) {
+    menu.append(h('button', { class: 'menu-item', type: 'button', role: 'menuitem', 'data-mode': t.id },
+      h('b', null, t.emoji + ' ' + t.label), h('small', null, t.what), h('small', null, t.pros), h('small', { class: 'lim' }, 'Ojo: ' + t.limits)));
+  });
+  function items() { return Array.prototype.slice.call(menu.querySelectorAll('.menu-item')); }
+  function close(refocus) { if (menu.hidden) return; menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); }
+  function open() { menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); items()[0].focus(); }
+  btn.addEventListener('click', function () { if (menu.hidden) open(); else close(true); });
+  menu.addEventListener('click', function (ev) {
+    var it = ev.target.closest('.menu-item'); if (!it) return;
+    close(false); openCreate(it.dataset.mode);
+  });
+  menu.addEventListener('keydown', function (ev) {
+    var list = items(), i = list.indexOf(document.activeElement);
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); list[(i + 1) % list.length].focus(); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+    else if (ev.key === 'Home') { ev.preventDefault(); list[0].focus(); }
+    else if (ev.key === 'End') { ev.preventDefault(); list[list.length - 1].focus(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); close(true); }
+    else if (ev.key === 'Tab') close(false);
+  });
+  document.addEventListener('click', function (ev) { if (!ev.target.closest('#create-split')) close(false); });
+}
+
 /* ═════════════ Mis agentes: ver y editar los que ya existen ═════════════ */
 // Llegan de open-studio.js / make-artifact.js (list-agents.js) o de abrir la carpeta con el navegador.
 var myAgents = [];
 var editing = null; // { key, entry, original, baseline }
 var POWER_NAME = { podado: '🌱 Podado', moderado: '⚖️ Moderado', superagente: '⚡ Superagente', personalizado: '🛠 Personalizado' };
-var AG_GROUPS = [['user', 'Míos (en todos mis proyectos)'], ['project', 'De este proyecto'], ['plugin', 'De mis plugins (para ver o copiar)']];
+var AG_GROUPS = [['user', 'Míos (en todos mis proyectos)'], ['project', 'De este proyecto'], ['uploaded', 'De plugins que subiste a tu cuenta (se editan actualizando el plugin)'], ['plugin', 'De otros plugins (para ver o copiar)']];
+function agentGroup(a) { return a.scope === 'plugin' && a.uploaded ? 'uploaded' : a.scope; }
 function agentKey(a) { return a.scope + '|' + (a.plugin || '') + '|' + (a.abs || a.path || a.file); }
 function canPickFolder() { return !inViewerNow() && typeof window.showDirectoryPicker === 'function'; }
 function loadAgentsInventory() {
@@ -5023,13 +5696,15 @@ async function openAgentsFolder(scope) {
   found.sort(function (x, y) { return x.name < y.name ? -1 : (x.name > y.name ? 1 : 0); });
   myAgents = myAgents.filter(function (o) { return !found.some(function (n) { return n.scope === o.scope && n.path === o.path; }); }).concat(found);
   paintAgentsButton(); renderAgents();
+  if (ui.syncTeam) ui.syncTeam(); if (ui.syncReport) ui.syncReport();
   toast(found.length ? 'Abrí ' + found.length + (found.length === 1 ? ' agente' : ' agentes') + ' de ' + display : 'No hay agentes (.md) en ' + display);
 }
 function agentsIntro() {
   if (!myAgents.length) return '';
   var fs = canPickFolder();
   return 'Tocá "Ver y editar" para cargarlo en el estudio: ves su nivel de poder, su riesgo y todo lo que hace, y guardás los cambios en el mismo archivo (queda una copia .bak del anterior).' +
-    (myAgents.some(function (a) { return a.scope === 'plugin'; }) ? ' Los de plugins se pueden ver y copiar como agente tuyo: el plugin los pisa cuando se actualiza.' : '') +
+    (myAgents.some(function (a) { return a.uploaded; }) ? ' Los de plugins que subiste a tu cuenta se editan acá y se guardan actualizando el plugin: Claude lo rearma completo y lo instalás encima.' : '') +
+    (myAgents.some(function (a) { return a.readonly; }) ? ' Los de otros plugins se pueden ver y copiar como agente tuyo: el plugin los pisa cuando se actualiza.' : '') +
     (fs ? '' : ' Acá la página no puede escribir en tu computadora: al guardar te doy el comando para la terminal o el texto para pedírselo a Claude.');
 }
 function renderAgents() {
@@ -5051,7 +5726,7 @@ function renderAgents() {
   var list = myAgents.filter(function (a) { return !q || [a.name, a.description, a.plugin, a.path].join(' ').toLowerCase().indexOf(q) !== -1; });
   if (!list.length) { box.append(h('p', { class: 'help' }, 'Ningún agente coincide con "' + q + '".')); return; }
   AG_GROUPS.forEach(function (g) {
-    var items = list.filter(function (a) { return a.scope === g[0]; });
+    var items = list.filter(function (a) { return agentGroup(a) === g[0]; });
     if (!items.length) return;
     box.append(h('div', { class: 'ag-group' }, h('h4', null, g[1] + ' · ' + items.length), h('ul', { class: 'ag-list' }, items.map(agentRow))));
   });
@@ -5092,8 +5767,8 @@ function editAgent(a, asCopy) {
     loadState(next, 'Copia de ' + (a.plugin ? a.plugin + ':' : '') + a.name + ': creala como agente tuyo');
     return;
   }
-  next.scope = a.scope === 'project' ? 'project' : 'user';
-  loadState(next, 'Abrí ' + a.name + ' para editarlo');
+  next.scope = a.scope === 'project' ? 'project' : (a.uploaded ? 'plugin' : 'user');
+  loadState(next, 'Abrí ' + (a.plugin ? a.plugin + ':' : '') + a.name + ' para editarlo');
   editing = { key: agentKey(a), entry: a, original: a.content, baseline: null };
   update();
 }
@@ -5106,6 +5781,7 @@ function paintEditBar() {
   $('#edit-name').textContent = editing.entry.name;
   $('#edit-path').textContent = editing.entry.path;
   $('#edit-dirty').hidden = !isDirty();
+  $('#edit-save').textContent = editing.entry.uploaded ? 'Actualizar el plugin' : 'Guardar cambios';
 }
 function editTarget(a) {
   // ruta para la terminal: absoluta si la tenemos; si no, relativa al usuario o a la carpeta del proyecto
@@ -5126,6 +5802,7 @@ async function saveEditing() {
   var errs = diags.filter(function (d) { return d.level === 'error'; });
   if (errs.length) { toast('Hay ' + errs.length + (errs.length === 1 ? ' error' : ' errores') + ': corregilos antes de guardar.'); $('#tab-check').click(); return; }
   var a = editing.entry;
+  if (a.uploaded) { openPluginUpdateDialog(); return; }
   if (a.handle && canPickFolder()) {
     try {
       if (a.handle.requestPermission && (await a.handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw { name: 'NotAllowedError' };
@@ -5145,6 +5822,7 @@ async function saveEditing() {
 function openSaveDialog() {
   var a = editing.entry, md = lastMd, body = $('#save-body');
   body.textContent = '';
+  $('#save-title').textContent = 'Guardar los cambios';
   var t = editTarget(a);
   body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, 'Se reemplaza'), h('code', null, a.path)));
   if (!isDirty()) body.append(h('p', { class: 'help' }, 'No cambiaste nada desde que lo abriste. Igual podés volver a guardarlo.'));
@@ -5168,6 +5846,25 @@ function openSaveDialog() {
   var forClaude = 'Reemplazá el subagente ' + a.path + ' por esta versión. Antes hacé una copia ' + a.file + '.bak, mostrame las diferencias con el actual y validalo con la skill agent-builder:\n\n```md\n' + md + '```\n';
   body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo guarde Claude'),
     h('p', { class: 'help' }, 'Pegalo en Claude Code (o en un chat con tu carpeta conectada): te muestra qué cambia antes de reemplazarlo.'),
+    h('div', { class: 'row-actions' },
+      h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(forClaude, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar para Claude'),
+      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file))));
+  $('#save-dlg').showModal();
+}
+/** Agente de un plugin subido a la cuenta: el archivo sincronizado se pisa, así que se guarda rearmando el plugin. */
+function openPluginUpdateDialog() {
+  var a = editing.entry, md = lastMd, body = $('#save-body');
+  body.textContent = '';
+  $('#save-title').textContent = 'Actualizar el plugin ' + a.plugin;
+  body.append(h('div', { class: 'cr-path' }, h('span', { class: 'lbl' }, 'Se cambia'), h('code', null, a.path)));
+  if (!isDirty()) body.append(h('p', { class: 'help' }, 'No cambiaste nada desde que lo abriste. Igual podés actualizarlo.'));
+  var origName = (S.parseAgentFile(editing.original || '').frontmatter || {}).name;
+  var newName = toFrontmatter(st).name;
+  if (origName && newName && origName !== newName) body.append(h('p', { class: 'note' }, 'Cambiaste el nombre de "' + origName + '" a "' + newName + '": en el plugin va a aparecer como ' + a.plugin + ':' + newName + '.'));
+  body.append(h('p', { class: 'help' }, 'Este agente vive en "' + a.plugin + '", un plugin que subiste a tu cuenta. El archivo de esta compu se pisa en la próxima sincronización, así que el cambio se guarda actualizando el plugin: Claude lo rearma completo (con sus otras skills y agentes), cambia solo este agente, sube la versión y lo instalás encima del actual.'));
+  var forClaude = S.pluginUpdatePrompt(md, { plugin: a.plugin, file: a.file });
+  body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo actualice Claude'),
+    h('p', { class: 'help' }, 'Pegalo en el chat de Cowork: te muestra qué cambia y te aparece el plugin con el botón para instalarlo. En Claude Code te arma el .zip para subirlo en Personalizar → Plugins.'),
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(forClaude, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar para Claude'),
       h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file))));
@@ -5301,7 +5998,7 @@ function init() {
 
   $('#btn-blank').addEventListener('click', function () { var next = blank(); next.scope = st.scope; loadState(next, 'Agente nuevo, con permisos mínimos'); });
   $('#btn-copy').addEventListener('click', function () { copyText(lastMd, 'Archivo .md copiado'); });
-  $('#btn-create').addEventListener('click', openCreate);
+  initCreateMenu();
   $('#create-close').addEventListener('click', function () { $('#create-dlg').close(); });
   $('#btn-download').addEventListener('click', function () { saveFile(fileName(), lastMd, 'text/markdown'); });
   $('#btn-copy-json').addEventListener('click', function () { copyText(lastJson, 'JSON copiado'); });
@@ -5335,7 +6032,7 @@ function init() {
   });
 
   // mis agentes
-  loadAgentsInventory(); paintAgentsButton();
+  loadAgentsInventory(); loadSkillsInventory(); paintAgentsButton();
   var adlg = $('#agents-dlg');
   $('#btn-agents').addEventListener('click', function () { $('#agents-search').value = ''; renderAgents(); adlg.showModal(); });
   $('#agents-close').addEventListener('click', function () { adlg.close(); });
