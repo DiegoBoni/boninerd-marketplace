@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/releases/latest"><img src="https://img.shields.io/github/v/release/DiegoBoni/boninerd-marketplace?display_name=release&label=%C3%BAltima%20versi%C3%B3n&color=d97757" alt="Última versión"></a>
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml"><img src="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-102%20pasando-2ea44f" alt="102 tests">
+  <img src="https://img.shields.io/badge/tests-107%20pasando-2ea44f" alt="107 tests">
   <img src="https://img.shields.io/badge/Cowork%20%C2%B7%20Claude%20Code%20%C2%B7%20Claude.ai-compatible-8a63d2" alt="Compatible con Cowork, Claude Code y Claude.ai">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
 </p>
@@ -199,7 +199,13 @@ A la derecha tenés siempre a tu agente **en criollo**: su nivel de riesgo, qué
 
 ### Paso 7 · Crealo 🎉
 
-Tocá **Crear agente** y elegí cómo llevártelo:
+Tocá **Guardar agente**: se despliega un menú que te explica cada destino antes de elegir.
+
+- 💻 **Claude Code en esta computadora**: queda en `~/.claude/agents` (o en el proyecto), lo editás en su lugar desde **Mis agentes** y se aplican todos los ajustes. Solo vive en esa compu.
+- ☁️ **Cowork, como plugin (para usarlo en remoto)**: queda sincronizado en tu cuenta y lo tenés en Cowork, en tus otras compus y en sesiones remotas. En un plugin no se aplican el modo de permisos, los controles automáticos, los conectores definidos a mano ni el primer mensaje.
+- 🧰 **Otras formas**: solo esta sesión, una carpeta de proyecto o toda la organización.
+
+Y después elegís cómo llevártelo:
 
 - 📦 **Como plugin** para instalar en Cowork o Claude Code (con un comando para usarlo como asistente principal).
 - 🚀 **Instalar en Cowork** en un paso: copia un pedido, lo pegás en el chat de Cowork y Claude te muestra el plugin con el botón para instalarlo. Sin bajar ni subir archivos.
@@ -269,7 +275,7 @@ Sin Node: abrí `studio/agent-studio.html` con doble click y funciona igual (en 
 <details>
 <summary><b>¿Necesito saber programar?</b></summary>
 
-No. Esa es la idea: describís el agente en lenguaje común y la Fábrica traduce todo a la configuración técnica. Hay un **Glosario** con 38 términos explicados, y cualquier palabra técnica subrayada se explica al tocarla.
+No. Esa es la idea: describís el agente en lenguaje común y la Fábrica traduce todo a la configuración técnica. Hay un **Glosario** con 41 términos explicados, y cualquier palabra técnica subrayada se explica al tocarla.
 </details>
 
 <details>

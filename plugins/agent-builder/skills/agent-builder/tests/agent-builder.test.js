@@ -966,3 +966,134 @@ test('plugins subidos a la cuenta: se marcan editables y update-plugin rearma el
   assert.match(src, /if \(a\.uploaded\) \{ openPluginUpdateDialog\(\); return; \}/, 'nunca escribe en la carpeta sincronizada');
   assert.match(src, /S\.pluginUpdatePrompt\(md/);
 });
+
+/* ── Equipo, artefacto, horario, skills y desplegable de guardado ── */
+
+test('equipo: el bloque viaja en las instrucciones, se recupera y agrega Agent(...) a las herramientas', () => {
+  const team = { delegate: [{ name: 'Explore', when: 'para buscar archivos' }, { name: 'Explore', when: 'repetido' }, { name: 'cria-skills:kira', when: '' }], report: 'Plan', reportWhat: '' };
+  assert.strictEqual(Spec.teamActive(Spec.emptyTeam()), false);
+  const body = Spec.withTeam('Sos un asistente.\n', team);
+  assert.match(body, /Trabajo en equipo/);
+  assert.match(body, /`Explore`: para buscar archivos/);
+  assert.match(body, /pasale tu resultado a `Plan`/);
+  const back = Spec.extractTeam(body);
+  assert.strictEqual(back.body.trim(), 'Sos un asistente.');
+  assert.deepStrictEqual(back.team.delegate.map((d) => d.name), ['Explore', 'cria-skills:kira'], 'sin repetidos');
+  assert.strictEqual(back.team.report, 'Plan');
+  assert.strictEqual(Spec.withTeam(body, Spec.emptyTeam()).trim(), 'Sos un asistente.', 'vacío saca el bloque');
+  assert.strictEqual(Spec.withTeam(Spec.withTeam('x', team), team), Spec.withTeam('x', team), 'idempotente');
+
+  assert.deepStrictEqual(Spec.applyTeamTools(['Read', 'Grep'], team), ['Read', 'Grep', 'Agent(Explore, cria-skills:kira)']);
+  assert.deepStrictEqual(Spec.applyTeamTools(['Agent', 'Read'], { delegate: [], report: 'Plan' }), ['Agent', 'Read'], 'solo reportar pide Agent sin límite');
+  assert.deepStrictEqual(Spec.applyTeamTools(['Agent(old)', 'Read'], team), ['Agent(Explore, cria-skills:kira)', 'Read'], 'reemplaza en el mismo lugar');
+  assert.deepStrictEqual(Spec.applyTeamTools(['Read'], Spec.emptyTeam()), ['Read']);
+  const sp = Spec.splitTeamTools(['Read', 'Agent(Explore, Plan)']);
+  assert.deepStrictEqual(sp.tools, ['Read']);
+  assert.deepStrictEqual(sp.delegate, ['Explore', 'Plan']);
+});
+
+test('artefacto: link, herramientas del conector y bloque con vuelta', () => {
+  const uuid = '0a1b2c3d-1111-2222-3333-444455556666';
+  assert.strictEqual(Spec.artifactSlug('https://claude.ai/artifact/' + uuid.toUpperCase() + '?x=1'), uuid);
+  assert.strictEqual(Spec.artifactSlug('nada'), '');
+  const art = { link: 'https://claude.ai/artifact/' + uuid, what: 'el tablero semanal', mode: 'edit' };
+  assert.strictEqual(Spec.artifactActive(Spec.emptyArtifact()), false);
+  assert.deepStrictEqual(Spec.applyArtifactTools(['Read'], art), ['Read'].concat(Spec.artifactTools(art)));
+  assert.ok(Spec.artifactTools(art).every((t) => t.startsWith('mcp__claude-artifacts__')));
+  assert.ok(Spec.artifactTools(art).includes('mcp__claude-artifacts__edit_version'));
+  assert.ok(!Spec.artifactTools({ mode: 'edit' }).includes('mcp__claude-artifacts__publish_version'));
+  assert.ok(Spec.artifactTools({ mode: 'replace' }).includes('mcp__claude-artifacts__publish_version'));
+  assert.ok(!Spec.allArtifactTools().some((t) => /delete_artifact/.test(t)), 'nunca se le da borrar');
+  assert.deepStrictEqual(Spec.applyArtifactTools(Spec.applyArtifactTools(['Read'], art), art), ['Read'].concat(Spec.artifactTools(art)), 'sin duplicar');
+  assert.deepStrictEqual(Spec.applyArtifactTools(['Read'], Spec.emptyArtifact()), ['Read']);
+  const body = Spec.withArtifact('Hola.\n', art);
+  assert.match(body, new RegExp(uuid));
+  assert.match(body, /edit_version/);
+  const back = Spec.extractArtifact(body);
+  assert.strictEqual(back.body.trim(), 'Hola.');
+  assert.deepStrictEqual(back.artifact, Spec.cleanArtifact(art));
+  // los dos bloques conviven y se sacan por separado
+  const both = Spec.withArtifact(Spec.withTeam('Hola.\n', { delegate: ['Plan'], report: '' }), art);
+  assert.ok(Spec.extractTeam(both).team && Spec.extractArtifact(both).artifact);
+  assert.strictEqual(Spec.extractArtifact(Spec.extractTeam(both).body).body.trim(), 'Hola.');
+});
+
+test('horario: cron, fecha única y los tres pedidos para programarlo', () => {
+  const s = (o) => Object.assign(Spec.emptySchedule(), { on: true }, o);
+  assert.strictEqual(Spec.scheduleCron(s({ freq: 'daily', time: '07:30' })), '30 7 * * *');
+  assert.strictEqual(Spec.scheduleCron(s({ freq: 'weekdays', time: '09:00' })), '0 9 * * 1-5');
+  assert.strictEqual(Spec.scheduleCron(s({ freq: 'weekly', day: 3, time: '18:05' })), '5 18 * * 3');
+  assert.strictEqual(Spec.scheduleCron(s({ freq: 'hours', every: 6, time: '09:15' })), '15 */6 * * *');
+  assert.strictEqual(Spec.scheduleCron(s({ freq: 'once' })), null);
+  assert.strictEqual(Spec.scheduleFireAt(s({ freq: 'once', date: '2026-12-24', time: '08:00' }), -180), '2026-12-24T08:00:00-03:00');
+  assert.strictEqual(Spec.scheduleFireAt(s({ freq: 'once', date: '2026-12-24', time: '08:00' }), 330), '2026-12-24T08:00:00+05:30');
+  assert.strictEqual(Spec.scheduleFireAt(s({ freq: 'daily' }), 0), null);
+  assert.strictEqual(Spec.cleanSchedule({ time: '25:99', every: 99, day: 9 }).time, '09:00', 'hora inválida vuelve al valor por defecto');
+  assert.strictEqual(Spec.cleanSchedule({ every: 99 }).every, 23);
+
+  const o = Spec.scheduleOutputs(s({ freq: 'weekdays', time: '09:00' }), { agentRef: 'mi-plugin:revisor', prompt: 'Revisá   las notas\nde ayer', permissionMode: 'acceptEdits', tzOffsetMin: -180 });
+  assert.strictEqual(o.cron, '0 9 * * 1-5');
+  assert.deepStrictEqual(o.issues, []);
+  assert.match(o.app, /cron `0 9 \* \* 1-5`/);
+  assert.match(o.app, /Revisá las notas de ayer/, 'el pedido va en una sola línea');
+  assert.match(o.cloud, /^\/schedule /);
+  assert.match(o.command, /^claude -p --agent 'mi-plugin:revisor' 'Revisá las notas de ayer'$/);
+  assert.match(o.crontab, /^0 9 \* \* 1-5 cd <carpeta del proyecto> && claude -p /);
+  assert.ok(o.warnings.some((w) => /sin nadie mirando/.test(w)), 'avisa si actúa solo y edita');
+  assert.ok(Spec.scheduleOutputs(s({}), { agentRef: 'a', permissionMode: 'default' }).warnings.some((w) => /nadie para aprobar/.test(w)));
+  assert.ok(Spec.scheduleOutputs(s({ freq: 'once', date: '' }), { agentRef: 'a' }).issues.length, 'una sola vez sin fecha es un problema');
+  const once = Spec.scheduleOutputs(s({ freq: 'once', date: '2026-12-24', time: '08:00' }), { agentRef: 'a', tzOffsetMin: -180 });
+  assert.strictEqual(once.crontab, null);
+  assert.match(once.app, /fireAt` 2026-12-24T08:00:00-03:00/);
+});
+
+test('skills: list-skills junta las mías, las del proyecto y las de plugins, y marca las que no se precargan', () => {
+  const LS = require(path.join(ROOT, 'scripts', 'list-skills.js'));
+  const home = tmpDir(), proj = tmpDir();
+  const mk = (dir, name, fm) => { fs.mkdirSync(path.join(dir, name), { recursive: true }); fs.writeFileSync(path.join(dir, name, 'SKILL.md'), '---\n' + fm + '\n---\n\nCuerpo.\n'); };
+  mk(path.join(home, '.claude', 'skills'), 'mia', 'name: mia\ndescription: Hace cosas mías.');
+  mk(path.join(home, '.claude', 'skills'), 'manual', 'name: manual\ndescription: Solo a mano.\ndisable-model-invocation: true');
+  mk(path.join(home, '.claude', 'skills', 'synced', 'acct'), 'sincro', 'name: sincro\ndescription: Viene de la cuenta.');
+  mk(path.join(proj, '.claude', 'skills'), 'del-proyecto', 'name: del-proyecto\ndescription: Del repo.');
+  const plug = path.join(home, '.claude', 'plugins', 'synced', 'acct', 'pl~g1');
+  mk(path.join(plug, 'skills'), 'deck', 'name: deck\ndescription: Arma decks.');
+  fs.mkdirSync(path.join(plug, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(plug, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'pl', version: '1.0.0' }));
+  const r = LS.collect({ home: home, cwd: proj });
+  const by = (n) => r.skills.find((s) => s.name === n);
+  assert.strictEqual(by('mia').scope, 'user');
+  assert.strictEqual(by('manual').preloadable, false, 'disable-model-invocation no se precarga');
+  assert.strictEqual(by('mia').preloadable, true);
+  assert.ok(by('sincro') && by('sincro').synced);
+  assert.strictEqual(by('del-proyecto').scope, 'project');
+  assert.ok(by('deck') && by('deck').ref === 'pl:deck', 'las de plugin llevan <plugin>:<skill>');
+  assert.ok(!r.skills.some((s) => s.abs || s.path || /\/Users|tmp/.test(JSON.stringify(s))), 'sin rutas de tu máquina');
+  assert.ok(!LS.collect({ home: home, cwd: proj, noPlugins: true }).skills.some((s) => s.scope === 'plugin'));
+  fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(proj, { recursive: true, force: true });
+});
+
+test('estudio: el desplegable de guardado, equipo, artefacto, memoria y horario están conectados', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.match(src, /id="create-menu" role="menu"/);
+  assert.match(src, /aria-haspopup="menu"/);
+  assert.match(src, /S\.SAVE_TARGETS\.forEach/);
+  assert.match(src, /function openCreate\(mode\)/);
+  assert.match(src, /if \(mode === 'cowork'\) \(function \(\)/, 'la tarjeta del plugin solo en el modo Cowork');
+  assert.match(src, /\[ev\.key === 'Escape'|ev\.key === 'Escape'/);
+  ['ctlSkills', 'ctlDelegate', 'ctlReportTo', 'ctlArtifact', 'ctlSchedule', 'memoryField', 'compactField', 'ctlOneChat', 'initialPromptField'].forEach((fn) => assert.ok(src.includes('function ' + fn), 'falta ' + fn));
+  assert.match(src, /S\.applyArtifactTools\(S\.applyTeamTools\(/);
+  assert.match(src, /S\.withArtifact\(S\.withTeam\(st\.body, st\.team\), st\.artifact\)/);
+  assert.match(src, /id="skills-inventory"|skills-inventory/);
+  const ids = Spec.SAVE_TARGETS.map((t) => t.id);
+  assert.deepStrictEqual(ids, ['local', 'cowork', 'other']);
+  Spec.SAVE_TARGETS.forEach((t) => assert.ok(t.what && t.pros && t.limits, 'cada destino se explica: ' + t.id));
+  assert.match(Spec.SAVE_TARGETS[1].limits, /modo de permisos/);
+  // el estudio generado coincide con la fuente
+  assert.strictEqual(spawnSync(process.execPath, [BUILD, '--check'], { encoding: 'utf8' }).status, 0);
+  // open-studio inyecta el inventario de skills y se puede apagar
+  const out = path.join(tmpDir(), 'e.html'), out2 = path.join(tmpDir(), 'e2.html');
+  assert.strictEqual(spawnSync(process.execPath, [OPEN_STUDIO, '--no-mcp', '--out', out], { encoding: 'utf8' }).status, 0);
+  assert.strictEqual(spawnSync(process.execPath, [OPEN_STUDIO, '--no-mcp', '--no-skills', '--out', out2], { encoding: 'utf8' }).status, 0);
+  assert.match(fs.readFileSync(out, 'utf8'), /id="skills-inventory"/);
+  assert.ok(!/id="skills-inventory"/.test(fs.readFileSync(out2, 'utf8')) || /"skills":\s*\[\]/.test(fs.readFileSync(out2, 'utf8')));
+});

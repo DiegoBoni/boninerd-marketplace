@@ -17,7 +17,13 @@ Las versiones son por plugin: cada entrada indica a cuál corresponde.
 - `make-plugin.js --cowork` arma `<plugin>.plugin`, y `--out` acepta una carpeta (la de salida de Cowork).
 - **Editar los agentes de tus plugins subidos**: en "Mis agentes", los de plugins que subiste a tu cuenta ("My Uploads", por ejemplo con "Instalar en Cowork") ya no son solo lectura. Se editan en la Fábrica y "Actualizar el plugin" le pide a Claude que lo rearme completo (sin perder sus otras skills ni agentes), con la versión nueva, para instalarlo encima. Los de plugins de otros siguen siendo para ver o copiar.
 - `scripts/update-plugin.js`: rearma un plugin con un agente editado (`--cowork` para el botón de instalar de Cowork). El `.zip` ahora acepta archivos binarios.
-- 8 tests nuevos (102 en total).
+- **Guardar agente** pasa a ser un botón desplegable que explica cada destino antes de elegir: 💻 Claude Code en esta computadora, ☁️ Cowork como plugin (para usarlo en remoto) y 🧰 otras formas. Cada uno dice qué ganás y qué ajustes no se aplican.
+- **Skills a elegir**: la Fábrica lista tus skills (`scripts/list-skills.js`; `--no-skills` para no cargarlas) y tildás las que el agente trae precargadas. Aclara que precargar no es dar permiso.
+- **Trabajo en equipo**: delegar en otros agentes (se elige de la lista disponible y suma `Agent(...)` a las herramientas) y pasarle el resultado a otro al terminar.
+- **Artefacto que mantiene**: pegás el link de un artefacto de claude.ai y el agente recibe las herramientas del conector para actualizarlo (nunca borrarlo), con instrucciones para hacerlo con cuidado.
+- **Memoria y conversaciones largas**: explica dónde se guarda la memoria del agente, cómo funciona la compactación y cómo usar un solo chat por agente.
+- **Cuándo arranca**: el primer mensaje y una programación para despertarlo a una hora (tarea programada de la app, rutina en la nube o terminal con cron).
+- 13 tests nuevos (107 en total).
 
 ### Repositorio
 
