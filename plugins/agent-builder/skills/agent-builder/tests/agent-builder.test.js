@@ -1097,3 +1097,49 @@ test('estudio: el desplegable de guardado, equipo, artefacto, memoria y horario 
   assert.match(fs.readFileSync(out, 'utf8'), /id="skills-inventory"/);
   assert.ok(!/id="skills-inventory"/.test(fs.readFileSync(out2, 'utf8')) || /"skills":\s*\[\]/.test(fs.readFileSync(out2, 'utf8')));
 });
+
+test('pedidos largos: commentParts parte en trozos de hasta 4 KiB sin perder ni cambiar nada', () => {
+  const text = Array.from({ length: 200 }, (_, i) => 'Renglón ' + i + ' con acentos áéíóú y emoji 🧉').join('\n') + '\n' + 'x'.repeat(9000);
+  const parts = Spec.commentParts(text, 3900);
+  assert.ok(parts.length > 3);
+  parts.forEach((p) => assert.ok(Buffer.byteLength(p, 'utf8') <= 3900));
+  assert.strictEqual(parts.join(''), text);
+  assert.deepStrictEqual(Spec.commentParts('corto'), ['corto']);
+});
+
+test('segunda vuelta: refinePrompt lleva respuestas, supuestos rechazados y la configuración actual', () => {
+  const p = Spec.refinePrompt('Un agente que revise contratos', '---\nname: lupa\n---\nSos Lupa.', {
+    answers: [{ question: '¿Quién aprueba?', answer: 'Legal' }, { question: '¿Sin respuesta?', answer: '  ' }],
+    accepted: ['Responde en español'], rejected: ['Los contratos están en PDF'], extra: ['Que sea breve'],
+  }, { connectors: ['claude.ai Gmail'] });
+  ['<configuracion_actual>', 'name: lupa', 'Respuesta: Legal', 'RECHAZÓ', '- Los contratos están en PDF', 'Que sea breve', 'claude.ai Gmail', '"questions":['].forEach((x) => assert.ok(p.includes(x), 'falta ' + x));
+  assert.ok(!p.includes('¿Sin respuesta?'));
+  assert.ok(p.indexOf('<configuracion_actual>') < p.indexOf('Reglas:'));
+});
+
+test('Mis agentes: encuentra los plugins que Cowork guarda fuera de ~/.claude y marca los subidos', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-cowork-'));
+  const rpm = path.join(home, 'Library', 'Application Support', 'Claude', 'local-agent-mode-sessions', 'a', 'b', 'rpm');
+  const make = (id, name) => {
+    fs.mkdirSync(path.join(rpm, id, '.claude-plugin'), { recursive: true });
+    fs.mkdirSync(path.join(rpm, id, 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(rpm, id, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, version: '1.0.0' }));
+    fs.writeFileSync(path.join(rpm, id, 'agents', name + '.md'), '---\nname: ' + name + '\ndescription: Demo.\n---\nHola.\n');
+  };
+  make('plugin_1', 'propio'); make('plugin_2', 'ajeno');
+  fs.writeFileSync(path.join(rpm, 'manifest.json'), JSON.stringify({ plugins: [
+    { id: 'plugin_1', name: 'propio', marketplaceKind: 'account_uploads' }, { id: 'plugin_2', name: 'ajeno', marketplaceKind: 'account_marketplace' }] }));
+  const agents = require(path.join(ROOT, 'scripts', 'list-agents.js')).collect({ home, cwd: home }).agents;
+  const by = (n) => agents.find((a) => a.plugin === n);
+  assert.ok(by('propio').uploaded && !by('propio').readonly);
+  assert.ok(by('ajeno').readonly && !by('ajeno').uploaded);
+  const U = require(path.join(ROOT, 'scripts', 'update-plugin.js'));
+  assert.strictEqual(U.resolvePlugin('propio', home, 'propio.md').dir, path.join(rpm, 'plugin_1'));
+});
+
+test('estudio: copiar funciona con una ventana abierta y la Fábrica pide la capacidad para hablarle a Claude', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.ok(src.includes("clipboardData.setData('text/plain', text)"), 'el respaldo no puede depender de seleccionar texto');
+  assert.ok(src.includes('topDialog() || document.body'), 'el aviso tiene que ir dentro de la ventana abierta');
+  assert.ok(require(path.join(ROOT, 'scripts', 'make-artifact.js')).CAPABILITIES.comments);
+});

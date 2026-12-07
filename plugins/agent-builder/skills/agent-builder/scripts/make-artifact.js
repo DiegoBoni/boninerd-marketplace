@@ -12,7 +12,7 @@
  *   --no-skills    no cargar la lista de skills para elegirlas en el agente (nombre y descripción; sin rutas). Por defecto se carga (list-skills.js).
  *
  * Después: publicar <out> con la herramienta de artefactos, título "Fábrica de agentes",
- * y declarar las capacidades { downloads: {}, sample: {}, dictation: {} }.
+ * y declarar las capacidades { downloads: {}, sample: {}, dictation: {}, comments: {} }.
  */
 'use strict';
 const fs = require('fs');
@@ -22,7 +22,7 @@ const { build } = require('./build-studio.js');
 const { jsonForScript } = require('./open-studio.js');
 
 const ANCHOR = '<noscript>Este taller necesita JavaScript.</noscript>';
-const CAPABILITIES = { downloads: {}, sample: {}, dictation: {} };
+const CAPABILITIES = { downloads: {}, sample: {}, dictation: {}, comments: {} };
 
 function inventoryFrom(names, useLocal) {
   const servers = [];
