@@ -1822,6 +1822,42 @@
       '{"name":"...","description":"...","color":"' + COLORS.join('|') + '","model":"haiku|sonnet|opus|fable","effort":"|low|medium|high|xhigh|max","maxTurns":20,"permissionMode":"|default|acceptEdits|plan|dontAsk","memory":"|user|project|local","tools":["Read"],"connectors":[],"disallowedTools":[],"body":"...","assumptions":["..."],"questions":["..."]}'
     ].join('\n');
   }
+  /**
+   * Segunda vuelta de "Contale qué agente querés": la persona contestó las dudas, destildó supuestos o agregó algo.
+   * feedback: { answers: [{ question, answer }], accepted: [supuesto], rejected: [supuesto], extra: [texto] }
+   * Devuelve un pedido con el mismo formato de respuesta que describePrompt.
+   */
+  function refinePrompt(text, currentMd, feedback, ctx) {
+    const f = feedback || {};
+    const list = function (v) { return (v || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean); };
+    const answers = (f.answers || []).filter(function (a) { return a && String(a.answer || '').trim(); });
+    const accepted = list(f.accepted), rejected = list(f.rejected), extra = list(f.extra);
+    const block = ['Esta es una SEGUNDA vuelta: ya armaste una configuración y la persona la está validando.', '',
+      '<configuracion_actual>', String(currentMd || '').trim(), '</configuracion_actual>', ''];
+    if (answers.length) block.push('<respuestas>', answers.map(function (a) { return '- ' + String(a.question).trim() + '\n  Respuesta: ' + String(a.answer).trim(); }).join('\n'), '</respuestas>', '');
+    if (accepted.length) block.push('Supuestos que confirmó (mantenelos y no los vuelvas a listar):', accepted.map(function (x) { return '- ' + x; }).join('\n'), '');
+    if (rejected.length) block.push('Supuestos que RECHAZÓ (sacalos de la configuración y de las instrucciones):', rejected.map(function (x) { return '- ' + x; }).join('\n'), '');
+    if (extra.length) block.push('<aclaraciones>', extra.join('\n'), '</aclaraciones>', '');
+    block.push('Partí de la configuración actual y cambiá solo lo que estas respuestas piden. No repitas preguntas ya respondidas: si no quedan dudas, dejá "questions" vacío.', '');
+    const base = describePrompt(text || 'La persona no dejó una descripción: usá la configuración actual como punto de partida.', ctx);
+    const at = base.indexOf('Reglas:');
+    return base.slice(0, at) + block.join('\n') + '\n' + base.slice(at);
+  }
+  /** Parte un texto largo en trozos de hasta maxBytes (UTF-8), cortando por renglones: un comentario admite 4 KiB. */
+  function commentParts(text, maxBytes) {
+    const max = maxBytes || 3900;
+    const size = function (str) { return new TextEncoder().encode(str).length; };
+    const clean = String(text || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
+    const parts = []; let cur = '';
+    clean.split(/(?<=\n)/).forEach(function (line) {
+      if (size(cur + line) <= max) { cur += line; return; }
+      if (cur) { parts.push(cur); cur = ''; }
+      if (size(line) <= max) { cur = line; return; }
+      Array.from(line).forEach(function (ch) { if (size(cur + ch) > max) { parts.push(cur); cur = ''; } cur += ch; });
+    });
+    if (cur) parts.push(cur);
+    return parts;
+  }
   /** Limpia la respuesta de Claude y la convierte en { frontmatter, body, connectors, assumptions, questions, dropped }. */
   function configFromDescription(raw, ctx) {
     ctx = ctx || {};
@@ -2615,6 +2651,7 @@
     pluginNameIssues: pluginNameIssues,
     principalCommand: principalCommand,
     pluginFiles: pluginFiles,
+    refinePrompt: refinePrompt, commentParts: commentParts,
     coworkInstallPrompt: coworkInstallPrompt,
     pluginUpdatePrompt: pluginUpdatePrompt,
     zipFiles: zipFiles,

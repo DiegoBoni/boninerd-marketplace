@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/releases/latest"><img src="https://img.shields.io/github/v/release/DiegoBoni/boninerd-marketplace?display_name=release&label=%C3%BAltima%20versi%C3%B3n&color=d97757" alt="Última versión"></a>
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml"><img src="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-107%20pasando-2ea44f" alt="107 tests">
+  <img src="https://img.shields.io/badge/tests-111%20pasando-2ea44f" alt="111 tests">
   <img src="https://img.shields.io/badge/Cowork%20%C2%B7%20Claude%20Code%20%C2%B7%20Claude.ai-compatible-8a63d2" alt="Compatible con Cowork, Claude Code y Claude.ai">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
 </p>
@@ -129,6 +129,8 @@ Pedile a Claude *"abrí la fábrica de agentes"* y se abre el taller. Todo va de
 
 Escribilo (o tocá **Dictar** y decilo en voz alta) como se lo explicarías a un compañero nuevo: qué tiene que hacer, con qué información, qué **no** puede tocar y cómo querés que responda. Tocá **Armar el agente** y Claude completa todo lo demás. Después lo revisás tranquilo.
 
+Si a Claude le quedan dudas, las contestás ahí mismo: un campo por cada pregunta y un checklist con lo que supuso (destildás lo que no va). Tocás **Ajustar el agente con mis respuestas** y lo corrige.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
   <img src="docs/images/hero-light.png" alt="Pantalla principal de la Fábrica de agentes con el pedido escrito">
@@ -208,7 +210,7 @@ Tocá **Guardar agente**: se despliega un menú que te explica cada destino ante
 Y después elegís cómo llevártelo:
 
 - 📦 **Como plugin** para instalar en Cowork o Claude Code (con un comando para usarlo como asistente principal).
-- 🚀 **Instalar en Cowork** en un paso: copia un pedido, lo pegás en el chat de Cowork y Claude te muestra el plugin con el botón para instalarlo. Sin bajar ni subir archivos.
+- 🚀 **Instalar en Cowork** en un paso: el botón le manda el pedido a Claude y te aparece en el chat el plugin con el botón para instalarlo. Si la vista no permite mandarlo, el botón dice *Copiar pedido* y lo pegás vos.
 - 📁 **Directo en la carpeta** del proyecto.
 - 💻 **Con un comando** de terminal (Mac, Linux o Windows) que no pisa nada existente.
 - 📋 **Copiar para Claude** y que Claude lo guarde por vos.

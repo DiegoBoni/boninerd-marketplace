@@ -3,6 +3,20 @@
 Todos los cambios de los plugins de este marketplace. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 Las versiones son por plugin: cada entrada indica a cuál corresponde.
 
+## [1.3.0] - 2026-12-07
+
+### agent-builder
+
+#### Corregido
+- **Guardar en Cowork no hacía nada**: "Instalar en Cowork" solo copiaba un texto; con el portapapeles bloqueado decía "Copiado" sin copiar nada, y el aviso quedaba tapado por la ventana. Ahora el botón le manda el pedido directo a Claude; si la vista no lo permite, copia de verdad (y si tampoco, muestra el texto para copiarlo a mano). Los avisos se ven siempre.
+- **Actualizar el plugin no cumplía su función**: el mismo problema del botón, y además solo se buscaban los plugins de `~/.claude/plugins`. Ahora también se encuentran los que guarda Cowork, así que aparecen en "Mis agentes" y `update-plugin.js` los puede rearmar.
+- Guardar o actualizar justo después de abrir un agente podía usar el archivo anterior.
+
+#### Agregado
+- **Responder las dudas desde el panel principal**: un campo por pregunta, un checklist para validar los supuestos y "Ajustar el agente con mis respuestas".
+- La Fábrica pide la capacidad `comments` para hablarle a Claude (hay que volver a abrirla para tenerla).
+- 4 tests nuevos (111 en total).
+
 ## [1.2.0] - 2026-12-06
 
 ### agent-builder

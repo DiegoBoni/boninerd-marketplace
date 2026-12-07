@@ -66,7 +66,43 @@ function pluginDirs(home) {
       } catch (e) { /* */ }
     });
   } catch (e) { /* sin plugins sincronizados */ }
+  coworkRoots(home).forEach(function (root) { coworkPlugins(root).forEach(function (p) { dirs.push(p); }); });
   return dirs;
+}
+
+/**
+ * Cowork guarda los plugins de la cuenta aparte de ~/.claude/plugins: en una carpeta "rpm" (en la máquina) o
+ * ".remote-plugins" (dentro de la sesión de Cowork), con un manifest.json y una subcarpeta por plugin.
+ */
+function coworkRoots(home) {
+  const roots = [];
+  // Si esta misma skill corre desde un plugin de Cowork, sus vecinos son los demás plugins de la cuenta.
+  const sibling = path.resolve(__dirname, '..', '..', '..', '..');
+  if (/^(rpm|\.remote-plugins)$/.test(path.basename(sibling))) roots.push(sibling);
+  const bases = [path.join(home, 'Library', 'Application Support', 'Claude'), path.join(home, 'AppData', 'Roaming', 'Claude'), path.join(home, '.config', 'Claude')];
+  const ls = function (d) { try { return fs.readdirSync(d); } catch (e) { return []; } };
+  bases.forEach(function (base) {
+    const sessions = path.join(base, 'local-agent-mode-sessions');
+    ls(sessions).forEach(function (a) { ls(path.join(sessions, a)).forEach(function (b) {
+      const rpm = path.join(sessions, a, b, 'rpm');
+      if (fs.existsSync(path.join(rpm, 'manifest.json'))) roots.push(rpm);
+    }); });
+  });
+  return roots.filter(function (r, i) { return roots.indexOf(r) === i; });
+}
+
+/** Plugins de una carpeta de Cowork. Sin manifest.json no se sabe quién los subió: quedan para ver o copiar. */
+function coworkPlugins(root) {
+  const meta = {};
+  try {
+    JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8')).plugins.forEach(function (p) { if (p && p.id) meta[p.id] = p; });
+  } catch (e) { /* sin ficha */ }
+  let names;
+  try { names = fs.readdirSync(root); } catch (e) { return []; }
+  return names.filter(function (n) { return fs.existsSync(path.join(root, n, '.claude-plugin', 'plugin.json')); }).map(function (n) {
+    const m = meta[n] || {};
+    return { dir: path.join(root, n), uploaded: m.marketplaceKind === 'account_uploads', marketplace: m.marketplaceName || '' };
+  });
 }
 
 function pluginName(dir) {

@@ -456,6 +456,13 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
 .nl-result h3 { margin: 0; font-size: 16px; }
 .nl-result ul { margin: 0; padding-left: 20px; }
 .nl-result .q { color: var(--accent); }
+.nl-follow { display: grid; gap: 12px; margin-top: 6px; }
+.nl-q { display: grid; gap: 4px; font-weight: 600; }
+.nl-follow textarea { width: 100%; font: 15px/1.45 var(--font-body); padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); resize: vertical; }
+.nl-check { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; display: grid; gap: 6px; }
+.nl-check legend { font-weight: 600; padding: 0 4px; }
+.nl-check label { display: flex; gap: 8px; align-items: flex-start; }
+.nl-check input { margin-top: 4px; flex: none; }
 .gl { border-bottom: 1.5px dotted var(--accent); cursor: help; }
 .gl:hover, .gl:focus-visible { background: var(--accent-soft); outline: none; border-radius: 3px; }
 .gl-sample { border-bottom: 1.5px dotted var(--accent); }
@@ -484,6 +491,10 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
 .cr-errs ul { margin: 0 0 8px; padding-left: 18px; font-size: 14px; }
 .cr-way { border-top: 1px solid var(--line); padding: 14px 0 4px; }
 .cr-way h4 { margin: 0 0 4px; font-size: 15px; }
+.cr-status { margin-top: 8px; }
+.cr-status.ok { color: var(--ok); font-weight: 600; }
+.cr-status.bad { color: var(--err); }
+.copy-dlg textarea { width: 100%; min-height: 220px; }
 .cr-way .help { margin-bottom: 8px; }
 .cr-way .code { max-height: 180px; margin-bottom: 8px; }
 .cr-plugin { border: 1px solid var(--accent); border-radius: 12px; padding: 14px; margin-bottom: 6px; }
@@ -2562,6 +2573,42 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
       '{"name":"...","description":"...","color":"' + COLORS.join('|') + '","model":"haiku|sonnet|opus|fable","effort":"|low|medium|high|xhigh|max","maxTurns":20,"permissionMode":"|default|acceptEdits|plan|dontAsk","memory":"|user|project|local","tools":["Read"],"connectors":[],"disallowedTools":[],"body":"...","assumptions":["..."],"questions":["..."]}'
     ].join('\n');
   }
+  /**
+   * Segunda vuelta de "Contale qué agente querés": la persona contestó las dudas, destildó supuestos o agregó algo.
+   * feedback: { answers: [{ question, answer }], accepted: [supuesto], rejected: [supuesto], extra: [texto] }
+   * Devuelve un pedido con el mismo formato de respuesta que describePrompt.
+   */
+  function refinePrompt(text, currentMd, feedback, ctx) {
+    const f = feedback || {};
+    const list = function (v) { return (v || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean); };
+    const answers = (f.answers || []).filter(function (a) { return a && String(a.answer || '').trim(); });
+    const accepted = list(f.accepted), rejected = list(f.rejected), extra = list(f.extra);
+    const block = ['Esta es una SEGUNDA vuelta: ya armaste una configuración y la persona la está validando.', '',
+      '<configuracion_actual>', String(currentMd || '').trim(), '</configuracion_actual>', ''];
+    if (answers.length) block.push('<respuestas>', answers.map(function (a) { return '- ' + String(a.question).trim() + '\n  Respuesta: ' + String(a.answer).trim(); }).join('\n'), '</respuestas>', '');
+    if (accepted.length) block.push('Supuestos que confirmó (mantenelos y no los vuelvas a listar):', accepted.map(function (x) { return '- ' + x; }).join('\n'), '');
+    if (rejected.length) block.push('Supuestos que RECHAZÓ (sacalos de la configuración y de las instrucciones):', rejected.map(function (x) { return '- ' + x; }).join('\n'), '');
+    if (extra.length) block.push('<aclaraciones>', extra.join('\n'), '</aclaraciones>', '');
+    block.push('Partí de la configuración actual y cambiá solo lo que estas respuestas piden. No repitas preguntas ya respondidas: si no quedan dudas, dejá "questions" vacío.', '');
+    const base = describePrompt(text || 'La persona no dejó una descripción: usá la configuración actual como punto de partida.', ctx);
+    const at = base.indexOf('Reglas:');
+    return base.slice(0, at) + block.join('\n') + '\n' + base.slice(at);
+  }
+  /** Parte un texto largo en trozos de hasta maxBytes (UTF-8), cortando por renglones: un comentario admite 4 KiB. */
+  function commentParts(text, maxBytes) {
+    const max = maxBytes || 3900;
+    const size = function (str) { return new TextEncoder().encode(str).length; };
+    const clean = String(text || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
+    const parts = []; let cur = '';
+    clean.split(/(?<=\n)/).forEach(function (line) {
+      if (size(cur + line) <= max) { cur += line; return; }
+      if (cur) { parts.push(cur); cur = ''; }
+      if (size(line) <= max) { cur = line; return; }
+      Array.from(line).forEach(function (ch) { if (size(cur + ch) > max) { parts.push(cur); cur = ''; } cur += ch; });
+    });
+    if (cur) parts.push(cur);
+    return parts;
+  }
   /** Limpia la respuesta de Claude y la convierte en { frontmatter, body, connectors, assumptions, questions, dropped }. */
   function configFromDescription(raw, ctx) {
     ctx = ctx || {};
@@ -3355,6 +3402,7 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
     pluginNameIssues: pluginNameIssues,
     principalCommand: principalCommand,
     pluginFiles: pluginFiles,
+    refinePrompt: refinePrompt, commentParts: commentParts,
     coworkInstallPrompt: coworkInstallPrompt,
     pluginUpdatePrompt: pluginUpdatePrompt,
     zipFiles: zipFiles,
@@ -5394,6 +5442,8 @@ function blinkLoop() {
 
 var raf = 0;
 function update() { cancelAnimationFrame(raf); raf = requestAnimationFrame(refresh); }
+/** Antes de guardar o mandar algo: aplica ya el redibujado pendiente, para no usar la versión anterior del archivo. */
+function flush() { cancelAnimationFrame(raf); refresh(); }
 
 function persist() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) { /* sin almacenamiento: no pasa nada */ }
@@ -5401,25 +5451,108 @@ function persist() {
 
 /* ═════════════ Acciones ═════════════ */
 var toastTimer = 0;
+function topDialog() { var open = document.querySelectorAll('dialog[open]'); return open.length ? open[open.length - 1] : null; }
 function toast(msg, action) {
   var t = $('#toast'); t.textContent = '';
+  // Una ventana modal tapa todo lo que está afuera: el aviso va adentro de la que esté abierta.
+  var host = topDialog() || document.body;
+  if (t.parentNode !== host) {
+    host.append(t);
+    if (host !== document.body) host.addEventListener('close', function () { document.body.append(t); }, { once: true });
+  }
   t.append(h('span', null, msg));
   if (action) t.append(h('button', { type: 'button', onclick: function () { action.fn(); t.hidden = true; } }, action.label));
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.hidden = true; }, action ? 7000 : 2600);
+  toastTimer = setTimeout(function () { t.hidden = true; }, action ? 7000 : 3600);
 }
+/** Copia escribiendo en el evento "copy": no depende de poder seleccionar nada (una ventana modal lo impide). */
+function copyByEvent(text) {
+  var wrote = false;
+  var onCopy = function (ev) { if (!ev.clipboardData) return; ev.clipboardData.setData('text/plain', text); ev.preventDefault(); wrote = true; };
+  document.addEventListener('copy', onCopy, true);
+  var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.removeEventListener('copy', onCopy, true);
+  return ok && wrote;
+}
+/** Último recurso: mostrar el texto ya seleccionado para copiarlo a mano. */
+function showManualCopy(text) {
+  var ta = h('textarea', { readonly: true, 'aria-label': 'Texto para copiar' }); ta.value = text;
+  var dlg = h('dialog', { class: 'copy-dlg' }, h('h3', null, 'Copialo a mano'),
+    h('p', { class: 'help' }, 'Esta vista no deja copiar solo. El texto ya está seleccionado: Ctrl+C (en Mac, ⌘C).'), ta,
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: function () { dlg.close(); } }, 'Cerrar')));
+  dlg.addEventListener('close', function () { dlg.remove(); });
+  document.body.append(dlg); dlg.showModal(); ta.focus(); ta.select();
+}
+/** Devuelve una promesa: true si quedó copiado; false si hubo que mostrarlo para copiarlo a mano. */
 function copyText(text, okMsg) {
-  var done = function () { toast(okMsg || 'Copiado'); };
-  var fallback = function () {
-    var ta = h('textarea', { style: 'position:fixed;opacity:0;top:0;left:0', 'aria-hidden': 'true' });
-    ta.value = text; document.body.append(ta); ta.select();
-    var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    ta.remove();
-    if (ok) done(); else toast('No se pudo copiar solo: seleccioná el texto del panel y copialo.');
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
-  else fallback();
+  var done = function () { toast(okMsg || 'Copiado'); return true; };
+  var fallback = function () { if (copyByEvent(text)) return done(); showManualCopy(text); return false; };
+  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(done, fallback);
+  return Promise.resolve(fallback());
+}
+
+/* ═════════════ Pedidos a Claude desde la página ═════════════ */
+// Dentro de Claude, la capacidad "comments" permite mandarle el pedido directo. Si no está, se copia.
+function claudeChannel() {
+  if (!inViewerNow()) return Promise.resolve(null);
+  return window.claude.use('comments').then(function (c) {
+    if (!c || !c.sendToClaude || !c.canSendToClaude) return null;
+    return c.canSendToClaude().then(function (state) { return state === 'available' ? c : null; });
+  }).catch(function () { return null; });
+}
+/** Un comentario admite 4 KiB: los pedidos largos van en partes y recién al final se llama a Claude. */
+function sendRequest(c, anchorEl, title, text, progress) {
+  var parts = S.commentParts(title + '\n\n' + text, 3900);
+  return c.anchorFor(anchorEl).then(function (anchor) {
+    if (parts.length === 1) return c.sendToClaude({ anchor: anchor, text: parts[0] });
+    var total = parts.length;
+    var label = function (i) { return '(parte ' + (i + 1) + ' de ' + total + ')\n' + parts[i]; };
+    var chain = progress.threadId ? Promise.resolve() : c.create({ anchor: anchor, text: label(0) }).then(function (r) { progress.threadId = r.threadId; progress.sent = 1; });
+    return chain.then(function () {
+      return parts.reduce(function (p, _, i) {
+        return p.then(function () { if (i < progress.sent) return null; return c.reply(progress.threadId, label(i)).then(function () { progress.sent = i + 1; }); });
+      }, Promise.resolve());
+    }).then(function () {
+      return c.sendToClaude({ threadId: progress.threadId, text: title + ' El pedido completo está en los ' + total + ' comentarios anteriores de este hilo, en orden: leelos todos antes de empezar.' });
+    });
+  });
+}
+/**
+ * Botón que le pide algo a Claude. o: { sendLabel, copyLabel, title, prompt(), sentMsg, pasteHint }
+ * Devuelve { button, status, details } para ubicarlos donde haga falta.
+ */
+function claudeRequest(o) {
+  var button = h('button', { class: 'btn small primary', type: 'button' }, o.copyLabel);
+  var status = h('p', { class: 'help cr-status', role: 'status', 'aria-live': 'polite' }, o.pasteHint);
+  var pre = h('pre', { class: 'code' });
+  var details = h('details', { class: 'more' }, h('summary', null, 'Ver el pedido'), pre);
+  details.addEventListener('toggle', function () { if (details.open) pre.textContent = o.prompt() || ''; });
+  var channel = null, progress = { threadId: null, sent: 0 }, lastText = '';
+  var say = function (msg, tone) { status.textContent = msg; status.className = 'help cr-status' + (tone ? ' ' + tone : ''); };
+  claudeChannel().then(function (c) {
+    channel = c;
+    if (c) { button.textContent = o.sendLabel; say('Se lo manda directo a Claude, sin copiar ni pegar.'); }
+  });
+  button.addEventListener('click', function () {
+    var text = o.prompt(); if (!text) return;
+    if (!channel) {
+      copyText(text, 'Pedido copiado').then(function (ok) { say(ok ? 'Copiado ✓ ' + o.pasteHint : 'Copialo a mano desde la ventana que se abrió. ' + o.pasteHint, ok ? 'ok' : ''); });
+      return;
+    }
+    if (text !== lastText) { progress = { threadId: null, sent: 0 }; lastText = text; }
+    button.disabled = true; say('Enviando a Claude…');
+    sendRequest(channel, button, o.title, text, progress).then(function () {
+      button.textContent = 'Enviado ✓'; say(o.sentMsg, 'ok'); toast('Enviado a Claude');
+    }, function (err) {
+      var code = err && err.code;
+      button.disabled = false;
+      if (code === 'consent_required') { say('No diste permiso para que la página le escriba a Claude. Tocá de nuevo y aceptá, o abrí "Ver el pedido" y copialo.', 'bad'); return; }
+      channel = null; button.textContent = o.copyLabel;
+      say('No se pudo enviar directo. Tocá el botón de nuevo para copiar el pedido y pegalo en el chat.', 'bad');
+    });
+  });
+  return { button: button, status: status, details: details };
 }
 function saveFile(filename, text, mime) {
   var inViewer = !!(window.claude && typeof window.claude.use === 'function');
@@ -5511,6 +5644,7 @@ function modeScopes(mode) { return mode === 'local' ? ['user', 'project'] : (mod
 function openCreate(mode) {
   if (typeof mode !== 'string') mode = lastSaveMode || 'local';
   lastSaveMode = mode;
+  flush();
   var fm = toFrontmatter(st), name = fm.name || '', scope = st.scope;
   var allowed = modeScopes(mode);
   if (allowed.length && allowed.indexOf(scope) === -1) scope = allowed[0];
@@ -5553,7 +5687,13 @@ function openCreate(mode) {
     var pAuthor = h('input', { type: 'text', id: 'cr-plugin-author', value: st.pluginAuthor || '', placeholder: 'Opcional: tu nombre o el de tu empresa', autocomplete: 'off' });
     var pCmd = h('input', { type: 'checkbox', id: 'cr-plugin-cmd', checked: st.pluginCommand !== false });
     var msg = h('p', { class: 'help', id: 'cr-plugin-msg' });
-    var cw = h('button', { class: 'btn small primary', type: 'button' }, 'Instalar en Cowork');
+    var req = claudeRequest({
+      sendLabel: 'Instalar en Cowork', copyLabel: 'Copiar pedido para Cowork', title: 'Instalá este agente en Cowork.',
+      prompt: function () { var r = build(); if (r.issues.length) { check(); return ''; } return S.coworkInstallPrompt(lastMd, { pluginName: pName.value.trim(), author: st.pluginAuthor, command: pCmd.checked }); },
+      sentMsg: 'Enviado ✓ Mirá el chat: Claude arma el plugin y te aparece con el botón para instalarlo.',
+      pasteHint: 'Pegalo en el chat de Cowork: Claude arma el plugin y te aparece con el botón para instalarlo.'
+    });
+    var cw = req.button;
     var dl = h('button', { class: 'btn small', type: 'button' }, 'Descargar plugin (.zip)');
     function build() {
       var pn = pName.value.trim(); st.pluginAuthor = pAuthor.value.trim(); st.pluginCommand = pCmd.checked; persist();
@@ -5571,14 +5711,9 @@ function openCreate(mode) {
       var r = build(); if (r.issues.length) { check(); return; }
       saveBinary(JSON.parse(r.files['.claude-plugin/plugin.json']).name + '.zip', S.zipFiles(r.files));
     });
-    cw.addEventListener('click', function () {
-      var r = build(); if (r.issues.length) { check(); return; }
-      copyText(S.coworkInstallPrompt(lastMd, { pluginName: pName.value.trim(), author: st.pluginAuthor, command: pCmd.checked }),
-        'Copiado: pegalo en el chat de Cowork y tocá Instalar en el plugin que te arma Claude');
-    });
     var dropped = S.PLUGIN_IGNORED.filter(function (k) { return fm[k] !== undefined; });
     body.append(h('div', { class: 'cr-way cr-plugin' }, h('h4', null, 'Guardarlo como plugin (Cowork y Claude Code)'),
-      h('p', { class: 'help' }, 'Instalar en Cowork: copia un pedido para pegar en el chat de Cowork. Claude arma el plugin y te aparece en el chat con el botón para instalarlo, sin bajar ni subir archivos.'),
+      h('p', { class: 'help' }, 'Claude arma el plugin y te aparece en el chat con el botón para instalarlo, sin bajar ni subir archivos.'),
       h('p', { class: 'help' }, 'O descargá el .zip y subilo a mano: Personalizar → Plugins → Agregar → Subir plugin. Trae un instructivo (README) adentro.'),
       h('div', { class: 'cr-grid' },
         h('label', { for: 'cr-plugin-name' }, 'Nombre del plugin'), pName,
@@ -5586,7 +5721,7 @@ function openCreate(mode) {
       h('label', { class: 'switch-row', for: 'cr-plugin-cmd' }, pCmd, h('span', null, 'Incluir el comando para usarlo como asistente principal')),
       h('p', { class: 'help' }, 'Con el comando, escribís /<plugin>:principal y la conversación pasa a trabajar como este agente (sirve en Cowork y en Claude Code). Ojo: en ese modo sus límites de herramientas son instrucciones, no un bloqueo. Para que en Claude Code sea siempre el principal con sus límites reales: claude --agent <plugin>:' + (name || 'agente') + '.'),
       dropped.length ? h('p', { class: 'help', style: 'color:var(--warn)' }, 'Dentro de un plugin no se aplican y se sacan: ' + dropped.join(', ') + '. Los conectores se activan desde la pestaña Conectores del plugin o de tu cuenta.') : null,
-      msg, h('div', { class: 'row-actions' }, cw, dl)));
+      msg, h('div', { class: 'row-actions' }, cw, dl), req.status, req.details));
     check();
   })();
   var where = scope === 'user' ? 'en cualquier carpeta (va a tu usuario)' : (scope === 'plugin' ? 'parado en la carpeta raíz del plugin' : 'parado en la carpeta raíz del proyecto');
@@ -5799,6 +5934,7 @@ function savePs(t, md) {
 }
 async function saveEditing() {
   if (!editing) return;
+  flush();
   var errs = diags.filter(function (d) { return d.level === 'error'; });
   if (errs.length) { toast('Hay ' + errs.length + (errs.length === 1 ? ' error' : ' errores') + ': corregilos antes de guardar.'); $('#tab-check').click(); return; }
   var a = editing.entry;
@@ -5844,11 +5980,16 @@ function openSaveDialog() {
     h('p', { class: 'help' }, 'Pegalo en la terminal ' + t.where + '. Hace la copia .bak y reemplaza el archivo.'),
     seg, pre, h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(shells[cur], 'Comando copiado: pegalo en la terminal'); } }, 'Copiar comando')));
   var forClaude = 'Reemplazá el subagente ' + a.path + ' por esta versión. Antes hacé una copia ' + a.file + '.bak, mostrame las diferencias con el actual y validalo con la skill agent-builder:\n\n```md\n' + md + '```\n';
+  var req = claudeRequest({
+    sendLabel: 'Que Claude lo guarde', copyLabel: 'Copiar para Claude', title: 'Guardá los cambios de mi agente ' + a.name + '.',
+    prompt: function () { return forClaude; },
+    sentMsg: 'Enviado ✓ Mirá el chat: Claude te muestra qué cambia antes de reemplazarlo.',
+    pasteHint: 'Pegalo en Claude Code (o en un chat con tu carpeta conectada): te muestra qué cambia antes de reemplazarlo.'
+  });
   body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo guarde Claude'),
-    h('p', { class: 'help' }, 'Pegalo en Claude Code (o en un chat con tu carpeta conectada): te muestra qué cambia antes de reemplazarlo.'),
-    h('div', { class: 'row-actions' },
-      h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(forClaude, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar para Claude'),
-      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file))));
+    h('div', { class: 'row-actions' }, req.button,
+      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file)),
+    req.status, req.details));
   $('#save-dlg').showModal();
 }
 /** Agente de un plugin subido a la cuenta: el archivo sincronizado se pisa, así que se guarda rearmando el plugin. */
@@ -5863,11 +6004,17 @@ function openPluginUpdateDialog() {
   if (origName && newName && origName !== newName) body.append(h('p', { class: 'note' }, 'Cambiaste el nombre de "' + origName + '" a "' + newName + '": en el plugin va a aparecer como ' + a.plugin + ':' + newName + '.'));
   body.append(h('p', { class: 'help' }, 'Este agente vive en "' + a.plugin + '", un plugin que subiste a tu cuenta. El archivo de esta compu se pisa en la próxima sincronización, así que el cambio se guarda actualizando el plugin: Claude lo rearma completo (con sus otras skills y agentes), cambia solo este agente, sube la versión y lo instalás encima del actual.'));
   var forClaude = S.pluginUpdatePrompt(md, { plugin: a.plugin, file: a.file });
+  var req = claudeRequest({
+    sendLabel: 'Actualizar el plugin', copyLabel: 'Copiar pedido de actualización', title: 'Actualizá mi plugin ' + a.plugin + '.',
+    prompt: function () { return forClaude; },
+    sentMsg: 'Enviado ✓ Mirá el chat: Claude rearma el plugin y te aparece con el botón para instalarlo encima.',
+    pasteHint: 'Pegalo en el chat de Cowork: te aparece el plugin con el botón para instalarlo encima. En Claude Code te arma el .zip.'
+  });
   body.append(h('div', { class: 'cr-way' }, h('h4', null, 'Que lo actualice Claude'),
-    h('p', { class: 'help' }, 'Pegalo en el chat de Cowork: te muestra qué cambia y te aparece el plugin con el botón para instalarlo. En Claude Code te arma el .zip para subirlo en Personalizar → Plugins.'),
-    h('div', { class: 'row-actions' },
-      h('button', { class: 'btn small primary', type: 'button', onclick: function () { copyText(forClaude, 'Copiado: pegalo en el chat de Claude'); } }, 'Copiar para Claude'),
-      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file))));
+    h('p', { class: 'help' }, 'El plugin instalado no cambia hasta que instales el que te arma Claude.'),
+    h('div', { class: 'row-actions' }, req.button,
+      h('button', { class: 'btn small', type: 'button', onclick: function () { saveFile(a.file, md, 'text/markdown'); } }, 'Descargar ' + a.file)),
+    req.status, req.details));
   $('#save-dlg').showModal();
 }
 function openImport(text) {
@@ -5877,18 +6024,27 @@ function openImport(text) {
 
 /* ═════════════ Contale qué agente querés: texto o dictado → configuración completa ═════════════ */
 var nlCtrl = null, nlPrompt = '', nlDict = null, nlRec = null;
+var nlPending = null; // respuestas de esta vuelta, todavía sin aplicar
+var nlHistory = null; // todo lo ya contestado, para que Claude no vuelva a preguntarlo
+function nlEmptyFeedback() { return { answers: [], accepted: [], rejected: [], extra: [] }; }
 function nlConnectorNames() { return inventory.map(function (m) { return m.name; }).filter(Boolean); }
 function nlApply(raw) {
   var res = S.configFromDescription(raw, { connectors: nlConnectorNames() });
   var next = fromFrontmatter(res.frontmatter, res.body);
   next.scope = st.scope; next.sigOn = true;
-  loadState(next, 'Agente armado: ' + res.frontmatter.name);
+  var adjusting = !!nlPending;
+  if (adjusting) {
+    // Al ajustar no se pierde lo que la persona eligió a mano para su aspecto y su firma.
+    ['creature', 'hat', 'glasses', 'seed', 'sigOn', 'sigFace', 'sigLines', 'sigBold', 'sigEmoji', 'pluginAuthor'].forEach(function (k) { if (st[k] !== undefined) next[k] = st[k]; });
+    Object.keys(nlPending).forEach(function (k) { nlHistory[k] = nlHistory[k].concat(nlPending[k]); });
+    nlPending = null;
+  }
+  loadState(next, (adjusting ? 'Agente ajustado: ' : 'Agente armado: ') + res.frontmatter.name);
   var box = $('#nl-result'); box.textContent = '';
   var sum = S.summarizeAccess(res.frontmatter);
-  box.append(h('h3', null, 'Listo: armé a ' + res.frontmatter.name + '. Revisá cada paso de abajo.'),
+  box.append(h('h3', null, (adjusting ? 'Listo: ajusté a ' : 'Listo: armé a ') + res.frontmatter.name + '. Revisá cada paso de abajo.'),
     h('p', { class: 'help' }, 'Riesgo ' + sum.level + ' · ' + (sum.can.length ? 'puede: ' + sum.can.map(function (c) { return c.text; }).join('; ') : 'solo conversa y razona')));
-  if (res.questions.length) box.append(h('p', null, h('b', null, 'Para confirmar:')), h('ul', null, res.questions.map(function (q) { return h('li', { class: 'q' }, q); })));
-  if (res.assumptions.length) box.append(h('p', null, h('b', null, 'Supuse esto (cambialo si no va):')), h('ul', null, res.assumptions.map(function (a) { return h('li', null, a); })));
+  box.append(nlFollowUp(res.questions, res.assumptions));
   if (res.dropped.length) box.append(h('p', { class: 'help', style: 'color:var(--warn)' }, 'Dejé afuera: ' + res.dropped.join('; ') + '.'));
   box.hidden = false;
   annotate(box);
@@ -5896,27 +6052,76 @@ function nlApply(raw) {
   if (first) { first.open = true; }
 }
 function nlBusy(on) { $('#nl-go').disabled = on; $('#nl-stop').hidden = !on; }
+/** Formulario para validar la idea: contestar las dudas, destildar supuestos y agregar lo que falte. */
+function nlFollowUp(questions, assumptions) {
+  var form = h('form', { class: 'nl-follow', id: 'nl-follow', novalidate: true });
+  var answers = questions.map(function (q, i) {
+    var input = h('textarea', { rows: '2', id: 'nl-a' + i, placeholder: 'Tu respuesta' });
+    form.append(h('label', { class: 'nl-q', for: 'nl-a' + i }, h('span', { class: 'q' }, q), input));
+    return { question: q, input: input };
+  });
+  var checks = [];
+  if (assumptions.length) {
+    var set = h('fieldset', { class: 'nl-check' }, h('legend', null, 'Supuse esto: destildá lo que no va'));
+    assumptions.forEach(function (a) {
+      var box = h('input', { type: 'checkbox', checked: true });
+      set.append(h('label', null, box, h('span', null, a)));
+      checks.push({ text: a, box: box });
+    });
+    form.append(set);
+  }
+  var extra = h('textarea', { rows: '2', id: 'nl-extra', placeholder: 'Opcional: algo que falte, sobre o quieras cambiar' });
+  form.append(h('label', { class: 'nl-q', for: 'nl-extra' }, h('span', null, questions.length ? '¿Algo más?' : '¿Querés ajustar algo?'), extra));
+  var send = h('button', { class: 'btn primary', type: 'submit', id: 'nl-refine' }, 'Ajustar el agente con mis respuestas');
+  var msg = h('span', { class: 'nl-msg', id: 'nl-follow-msg', role: 'status', 'aria-live': 'polite' });
+  form.append(h('div', { class: 'nl-actions' }, send, msg));
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var fb = nlEmptyFeedback();
+    answers.forEach(function (a) { if (a.input.value.trim()) fb.answers.push({ question: a.question, answer: a.input.value.trim() }); });
+    checks.forEach(function (c) { (c.box.checked ? fb.accepted : fb.rejected).push(c.text); });
+    if (extra.value.trim()) fb.extra.push(extra.value.trim());
+    if (!fb.answers.length && !fb.rejected.length && !fb.extra.length) {
+      msg.textContent = 'Respondé una pregunta, destildá un supuesto o escribí algo. Si está todo bien, seguí revisando abajo.';
+      return;
+    }
+    flush();
+    nlHistory = nlHistory || nlEmptyFeedback();
+    nlPending = fb;
+    var all = nlEmptyFeedback();
+    Object.keys(all).forEach(function (k) { all[k] = nlHistory[k].concat(fb[k]); });
+    all.accepted = all.accepted.filter(function (x) { return all.rejected.indexOf(x) === -1; });
+    nlPrompt = S.refinePrompt($('#nl-text').value.trim(), lastMd, all, { connectors: nlConnectorNames() });
+    nlAsk(msg, send, 'Claude está ajustando el agente… (puede tardar un minuto)');
+  });
+  return form;
+}
+/** Le pregunta a Claude con nlPrompt. msg y button son los del lugar desde donde se pidió. */
+function nlAsk(msg, button, busyText) {
+  var fallback = function () { $('#nl-fallback').hidden = false; $('#nl-fallback').scrollIntoView({ block: 'nearest' }); };
+  if (!inViewerNow()) { msg.textContent = 'Acá la página no puede hablar con Claude: copiá el pedido y pegá su respuesta.'; fallback(); return; }
+  nlBusy(true); button.disabled = true; $('#nl-fallback').hidden = true; msg.textContent = busyText;
+  nlCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+  window.claude.use('sample').then(function (sample) {
+    if (!sample) { msg.textContent = 'Claude no está disponible acá: copiá el pedido y pegá su respuesta.'; fallback(); return; }
+    var opts = { cache: false, modelTier: 'default' };
+    if (nlCtrl) opts.signal = nlCtrl.signal;
+    return sample.json(nlPrompt, opts).then(function (data) { msg.textContent = ''; nlApply(data); });
+  }).catch(function (err) {
+    var code = err && err.code;
+    if (code === 'cancelled') msg.textContent = 'Cancelado.';
+    else if (code === 'not_granted') { msg.textContent = 'No diste permiso para que la página le consulte a Claude.'; fallback(); }
+    else if (code === 'rate_limited') msg.textContent = 'Hiciste muchos pedidos seguidos: probá en un rato.';
+    else if (code === 'invalid_json') msg.textContent = 'La respuesta vino incompleta. Probá de nuevo.';
+    else { msg.textContent = 'No se pudo completar. Probá de nuevo o usá el chat de Claude.'; fallback(); }
+  }).then(function () { nlBusy(false); button.disabled = false; nlCtrl = null; });
+}
 function nlRun() {
   var text = $('#nl-text').value.trim();
   if (text.length < 15) { $('#nl-msg').textContent = 'Contame un poco más: qué tiene que hacer y qué no.'; $('#nl-text').focus(); return; }
   nlPrompt = S.describePrompt(text, { connectors: nlConnectorNames() });
-  var canAsk = !!(window.claude && typeof window.claude.use === 'function');
-  if (!canAsk) { $('#nl-fallback').hidden = false; $('#nl-msg').textContent = ''; return; }
-  nlBusy(true); $('#nl-fallback').hidden = true; $('#nl-msg').textContent = 'Claude está armando el agente… (puede tardar un minuto)';
-  nlCtrl = typeof AbortController === 'function' ? new AbortController() : null;
-  window.claude.use('sample').then(function (sample) {
-    if (!sample) { $('#nl-fallback').hidden = false; $('#nl-msg').textContent = 'Claude no está disponible acá.'; return; }
-    var opts = { cache: false, modelTier: 'default' };
-    if (nlCtrl) opts.signal = nlCtrl.signal;
-    return sample.json(nlPrompt, opts).then(function (data) { nlApply(data); $('#nl-msg').textContent = ''; });
-  }).catch(function (err) {
-    var code = err && err.code;
-    if (code === 'cancelled') $('#nl-msg').textContent = 'Cancelado.';
-    else if (code === 'not_granted') { $('#nl-msg').textContent = 'No diste permiso para que la página le consulte a Claude.'; $('#nl-fallback').hidden = false; }
-    else if (code === 'rate_limited') $('#nl-msg').textContent = 'Hiciste muchos pedidos seguidos: probá en un rato.';
-    else if (code === 'invalid_json') $('#nl-msg').textContent = 'La respuesta vino incompleta. Probá de nuevo.';
-    else { $('#nl-msg').textContent = 'No se pudo armar el agente. Probá de nuevo o usá el chat de Claude.'; $('#nl-fallback').hidden = false; }
-  }).then(function () { nlBusy(false); nlCtrl = null; });
+  nlPending = null; nlHistory = nlEmptyFeedback();
+  nlAsk($('#nl-msg'), $('#nl-go'), 'Claude está armando el agente… (puede tardar un minuto)');
 }
 function nlAppend(t) {
   var ta = $('#nl-text'); var v = ta.value;
