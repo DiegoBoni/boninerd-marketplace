@@ -10,7 +10,7 @@
  *   • --out     archivo, o carpeta donde dejarlo (se arma primero en una carpeta temporal y después se copia).
  *   • Cowork a mano: Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip.
  *   • Claude Code: descomprimilo y corré  claude --plugin-dir <carpeta>  (o publicalo en un marketplace).
- *   • --no-command  no incluye /<plugin>:principal (el comando que lo pone como asistente principal).
+ *   • --no-command  no incluye /<plugin>:agente (el comando que lo pone como asistente principal).
  *   • Para que sea SIEMPRE el principal en Claude Code: claude --agent <plugin>:<agente>, o "agent" en tu .claude/settings.json
  *     (Claude Code marca en desuso que el propio plugin lo fije).
  */
@@ -55,7 +55,7 @@ function main(argv) {
   if (cowork) console.log('En Cowork: si este archivo quedó en la carpeta de salida (outputs), el chat lo muestra con el botón para instalarlo.');
   Object.keys(res.files).forEach((f) => console.log('  · ' + f));
   if (res.dropped.length) console.log('Se sacaron (los plugins los ignoran): ' + res.dropped.join(', '));
-  console.log('Usarlo como subagente: @agent-' + res.agentRef + (res.files['commands/principal.md'] ? '  ·  como asistente principal: ' + res.commandRef : ''));
+  console.log('Usarlo como subagente: @agent-' + res.agentRef + (res.files['commands/agente.md'] ? '  ·  como asistente principal: ' + res.commandRef : ''));
   console.log('Siempre como principal en Claude Code: claude --agent ' + res.agentRef + '  (o "agent": "' + res.agentRef + '" en .claude/settings.json)');
   return 0;
 }

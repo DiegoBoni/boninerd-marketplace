@@ -3,6 +3,14 @@
 Todos los cambios de los plugins de este marketplace. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 Las versiones son por plugin: cada entrada indica a cuál corresponde.
 
+## [1.5.0] - 2026-12-09
+
+### agent-builder
+
+#### Cambiado
+- **El comando para usar un agente como asistente principal ahora es `/<plugin>:agente`** (antes `/<plugin>:principal`). Es más fácil de recordar y de escribir: por ejemplo `/max:agente`. Los plugins que ya armaste siguen con `:principal` hasta que los actualices con "Actualizar el plugin": ahí se pasan solos al comando nuevo y se les cargan las instrucciones actuales del agente (antes el comando quedaba con las viejas).
+- 2 tests nuevos (117 en total).
+
 ## [1.4.0] - 2026-12-09
 
 ### agent-builder

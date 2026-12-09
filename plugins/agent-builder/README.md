@@ -23,7 +23,7 @@ Pensado para **equipos de empresa y gente no técnica**: todo arranca limitado (
 - **Conectores MCP**: trae los tuyos (solo nombre y tipo, nunca claves ni URLs) y te deja habilitarlos en solo lectura.
 - **Asistencia de Claude** para redactar la descripción, las instrucciones y el primer mensaje.
 - **Ficha de aprobación** para TI / Compliance: riesgo, qué puede y qué no, controles.
-- **Guardar como plugin** para Cowork y Claude Code, con comando `/<plugin>:principal` incluido.
+- **Guardar como plugin** para Cowork y Claude Code, con comando `/<plugin>:agente` incluido.
 - **Validador** de los 19 campos del frontmatter con sugerencias tipo *"¿quisiste decir…?"*.
 - **Glosario** integrado (41 términos) y una carita pixel-art con el color de cada agente.
 

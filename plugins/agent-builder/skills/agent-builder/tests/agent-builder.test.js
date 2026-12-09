@@ -676,11 +676,11 @@ test('plugin: archivos, campos que se sacan, nombre reservado y zip válido', ()
   const S2 = require('../scripts/agent-spec.js');
   const agent = { frontmatter: { name: 'ruben', description: 'Responde políticas.', tools: 'Read', mcpServers: ['claude.ai Gmail'], permissionMode: 'plan' }, body: 'Sos Ruben.\n' };
   const r = S2.pluginFiles(agent, { command: true });
-  assert.deepStrictEqual(Object.keys(r.files).sort(), ['.claude-plugin/plugin.json', 'README.md', 'agents/ruben.md', 'commands/principal.md']);
+  assert.deepStrictEqual(Object.keys(r.files).sort(), ['.claude-plugin/plugin.json', 'README.md', 'agents/ruben.md', 'commands/agente.md']);
   assert.deepStrictEqual(r.dropped.sort(), ['mcpServers', 'permissionMode']);
   assert.ok(!/mcpServers|permissionMode/.test(r.files['agents/ruben.md']));
   assert.strictEqual(JSON.parse(r.files['.claude-plugin/plugin.json']).name, 'ruben');
-  assert.match(r.files['commands/principal.md'], /\$ARGUMENTS/);
+  assert.match(r.files['commands/agente.md'], /\$ARGUMENTS/);
   assert.strictEqual(r.agentRef, 'ruben:ruben');
   assert.ok(!('settings.json' in r.files), 'no usa el "agent" de plugin (en desuso)');
   assert.ok(S2.pluginNameIssues('claude-tools').length > 0);
@@ -1194,4 +1194,32 @@ test('estudio: Mis agentes dibuja el organigrama', () => {
   const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
   assert.ok(src.includes('function renderOrgChart') && src.includes('S.agentGraph(myAgents)'));
   assert.ok(src.includes('id="agents-org"'));
+});
+
+test('plugin: el comando para usarlo como asistente principal se llama /<plugin>:agente', () => {
+  const r = Spec.pluginFiles({ frontmatter: { name: 'ruben', description: DESC }, body: 'Sos Ruben.' }, { pluginName: 'ruben', command: true });
+  assert.strictEqual(r.commandRef, '/ruben:agente');
+  assert.ok(r.files['commands/agente.md'] && !r.files['commands/principal.md']);
+  assert.ok(r.files['README.md'].includes('`/ruben:agente`'));
+});
+
+test('actualizar un plugin viejo pasa su comando de :principal a :agente y le pone las instrucciones nuevas', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-cmd-'));
+  const old = Spec.pluginFiles({ frontmatter: { name: 'ruben', description: DESC }, body: 'Instrucciones viejas.' }, { pluginName: 'ruben', command: true });
+  Object.keys(old.files).forEach((f) => {
+    const dest = path.join(dir, f === 'commands/agente.md' ? 'commands/principal.md' : f);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, old.files[f]);
+  });
+  const U = require(path.join(ROOT, 'scripts', 'update-plugin.js'));
+  const res = U.rebuild(dir, 'ruben.md', '---\nname: ruben\ndescription: ' + DESC + '\n---\nInstrucciones nuevas.\n');
+  const keys = Object.keys(res.files);
+  assert.ok(keys.includes('commands/agente.md') && !keys.includes('commands/principal.md'));
+  assert.ok(res.files['commands/agente.md'].toString().includes('Instrucciones nuevas.'));
+  assert.ok(res.renamedCommand && res.command === '/ruben:agente');
+  // un plugin sin comando no lo recibe
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-cmd-'));
+  const plain = Spec.pluginFiles({ frontmatter: { name: 'ruben', description: DESC }, body: 'Hola.' }, { pluginName: 'ruben', command: false });
+  Object.keys(plain.files).forEach((f) => { const d = path.join(dir2, f); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, plain.files[f]); });
+  assert.ok(!Object.keys(U.rebuild(dir2, 'ruben.md', '---\nname: ruben\ndescription: ' + DESC + '\n---\nHola.\n').files).some((f) => f.startsWith('commands/')));
 });
