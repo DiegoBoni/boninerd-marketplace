@@ -1777,12 +1777,173 @@
     if (COLORS.indexOf(fm.color) !== -1) e.color = fm.color;
     const sum = summarizeAccess(fm);
     e.power = sum.power; e.risk = sum.level;
+    // Rasgos para el organigrama (no hacen falta para editar: salen del encabezado, aunque el contenido quede oculto).
+    if (typeof fm.model === 'string' && fm.model) e.model = fm.model;
+    if (fm.memory) e.memory = String(fm.memory);
+    if (fm.tools === undefined || fm.tools === null || fm.tools === '') e.allTools = true;
+    const toolList = parseToolList(fm.tools);
+    const servers = {};
+    toolList.forEach(function (x) { const m = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(toolBase(x)); if (m) servers[m[1]] = true; });
+    if (fm.mcpServers && typeof fm.mcpServers === 'object') Object.keys(fm.mcpServers).forEach(function (k) { servers[k] = true; });
+    e.connectors = Object.keys(servers).length;
+    e.toolCount = toolList.filter(function (x) { return !/^mcp__/.test(toolBase(x)) && toolBase(x) !== 'Agent' && toolBase(x) !== 'Task'; }).length;
+    const split = splitTeamTools(toolList.map(function (x) { return /^Task\(/.test(x) ? 'Agent(' + x.slice(5) : (x === 'Task' ? 'Agent' : x); }));
+    const delegates = split.delegate.slice();
+    if (delegates.length) e.delegates = delegates;
+    if (toolList.some(function (x) { return toolBase(x) === 'Agent' || toolBase(x) === 'Task'; })) e.canDelegate = true;
     const diags = validate({ frontmatter: fm, body: parsed.body }, { scope: e.scope });
     e.errors = diags.filter(function (d) { return d.level === 'error'; }).length;
     e.warnings = diags.filter(function (d) { return d.level === 'warn'; }).length;
     if (opts.redact && hasSecrets(fm)) e.locked = true;
     else e.content = text;
     return e;
+  }
+
+  // ───────────────────────── Organigrama: quién le pasa trabajo a quién ─────────────────────────
+  /** Subagentes que ya trae Claude Code: delegarles no arma un equipo propio. */
+  const BUILTIN_AGENTS = ['explore', 'plan', 'general-purpose', 'statusline-setup', 'claude-code-guide', 'web-fetch'];
+  const DELEGATION_WORDS = /\b(deleg\w*|deriv\w*|pas[aá]\w*|deriv|consult\w*|llam\w*|invoc\w*|coordin\w*|escal\w*|asign\w*|ped[ií]\w*|deleg|hand\s?off|handoff|call|ask|route|hand|forward|escalate|dispatch|invoke|loop in|enviá\w*|envi\w*|mand\w*|encarg\w*|report\w*|entreg\w*)\b/i;
+  function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  /** ¿La línea nombra a este agente como compañero (no como parte de otra palabra)? */
+  function namesAgent(line, name) {
+    const re = new RegExp('(^|[^\\p{L}\\p{N}_-])' + escapeRe(name) + '(?![\\p{L}\\p{N}_-])', 'iu');
+    return re.test(line);
+  }
+  /**
+   * Arma el organigrama con los agentes de agentEntry(): quién puede llamar a quién.
+   *  - "declared": lo dice en sus herramientas (Agent(a, b)) o en su bloque "Trabajo en equipo".
+   *  - "mention": su texto nombra a otro agente en una frase donde delega, consulta o deriva.
+   *  - "report": al terminar le entrega su resultado a otro (bloque de equipo).
+   * Devuelve { nodes, edges, levels, loose }: solo entran los que están vinculados; el resto va en "loose".
+   * Cada nodo: { i (posición en la lista), ghost, name, level, col, coordinator }. Las aristas llevan `back: true`
+   * cuando cierran un ciclo (A llama a B y B a A), para dibujarlas aparte.
+   */
+  function agentGraph(list) {
+    list = (list || []);
+    const entries = list.map(function (a, i) { return { a: a, i: i }; }).filter(function (x) { return x.a && x.a.name && !x.a.broken; });
+    const byName = {};
+    entries.forEach(function (x) { const k = x.a.name.toLowerCase(); (byName[k] = byName[k] || []).push(x); });
+    function resolve(name, from) {
+      let n = String(name || '').trim(), plug = '';
+      const c = n.indexOf(':');
+      if (c > 0) { plug = n.slice(0, c).toLowerCase(); n = n.slice(c + 1); }
+      const cands = (byName[n.toLowerCase()] || []).filter(function (x) { return x.i !== from.i; });
+      if (!cands.length) return null;
+      const rank = function (x) {
+        if (plug && String(x.a.plugin || '').toLowerCase() === plug) return 0;
+        if (from.a.plugin && x.a.plugin === from.a.plugin) return 1;
+        return x.a.scope === 'project' ? 2 : x.a.scope === 'user' ? 3 : 4;
+      };
+      return cands.slice().sort(function (p, q) { return rank(p) - rank(q); })[0];
+    }
+    const nodes = {}, edges = [], seen = {}, builtins = {};
+    function node(x) { return nodes[x.i] || (nodes[x.i] = { i: x.i, ghost: false, name: x.a.name, plugin: x.a.plugin || '', out: [], inn: [] }); }
+    function ghost(name) { const k = 'g:' + name.toLowerCase(); return nodes[k] || (nodes[k] = { i: k, ghost: true, name: name, out: [], inn: [] }); }
+    function link(from, target, kind, label) {
+      const t = target.a ? node(target) : target;
+      const f = node(from);
+      const key = f.i + '>' + t.i + (kind === 'report' ? 'r' : '');
+      if (seen[key]) { if (label && !seen[key].label) seen[key].label = label; return; }
+      const e = { from: f.i, to: t.i, kind: kind, label: label || '' };
+      seen[key] = e; edges.push(e); f.out.push(t.i); t.inn.push(f.i);
+    }
+    entries.forEach(function (x) {
+      const parsed = x.a.content ? parseAgentFile(x.a.content) : null;
+      const team = parsed ? extractTeam(parsed.body).team : null;
+      const done = {};
+      const addDeclared = function (name, label) {
+        const t = resolve(name, x);
+        if (!t && BUILTIN_AGENTS.indexOf(String(name).trim().toLowerCase()) !== -1) {
+          // Los que trae Claude Code no son parte del equipo: se anotan en la tarjeta, no en el árbol.
+          const b = builtins[x.i] = builtins[x.i] || [];
+          if (b.indexOf(name) === -1) b.push(name);
+          return;
+        }
+        const k = (t ? t.i : 'g:' + name.toLowerCase());
+        if (done[k]) { if (label) { const ed = edges.filter(function (e) { return e.from === x.i && e.to === k; })[0]; if (ed && !ed.label) ed.label = label; } return; }
+        done[k] = true;
+        link(x, t || ghost(name), 'declared', label);
+      };
+      (x.a.delegates || []).forEach(function (n) { addDeclared(n, ''); });
+      if (team) team.delegate.forEach(function (d) { addDeclared(d.name, d.when); });
+      if (team && team.report) {
+        const t = resolve(team.report, x);
+        if (t) done[t.i] = true;
+        link(x, t || ghost(team.report), 'report', team.reportWhat || '');
+      }
+      // Menciones en el texto: solo si la frase también habla de delegar, consultar o derivar.
+      if (parsed) {
+        const lines = parsed.body.split('\n');
+        entries.forEach(function (y) {
+          if (y.i === x.i || y.a.name.length < 3) return;
+          if (resolve(y.a.name, x) !== y) return; // si hay homónimos, vale el más cercano
+          if (done[y.i]) return;
+          const hit = lines.filter(function (l) { return DELEGATION_WORDS.test(l) && namesAgent(l, y.a.name); })[0];
+          if (hit) { done[y.i] = true; link(x, y, 'mention', ''); }
+        });
+      }
+    });
+    const ids = Object.keys(nodes).map(function (k) { return nodes[k].i; });
+    const inGraph = {}; ids.forEach(function (id) { inGraph[id] = nodes[id]; });
+    // Ciclos: se aceptan primero las aristas declaradas, después las entregas y por último las menciones;
+    // la que cerraría un ciclo con las ya aceptadas queda aparte (`back`) y se dibuja al costado.
+    const order = ids.slice().sort(function (p, q) { return String(inGraph[p].name).localeCompare(String(inGraph[q].name)); });
+    const accepted = {};
+    function reaches(from, to) {
+      const stack = [from], vis = {};
+      while (stack.length) {
+        const cur = stack.pop();
+        if (cur === to) return true;
+        if (vis[cur]) continue; vis[cur] = true;
+        (accepted[cur] || []).forEach(function (n) { stack.push(n); });
+      }
+      return false;
+    }
+    const PRIORITY = { declared: 0, report: 1, mention: 2 };
+    const declOut = {}, declIn = {};
+    edges.forEach(function (e) { if (e.kind === 'declared') { declOut[e.from] = true; declIn[e.to] = true; } });
+    edges.map(function (e, k) { return { e: e, k: k }; })
+      .sort(function (p, q) { return (PRIORITY[p.e.kind] - PRIORITY[q.e.kind]) || (p.k - q.k); })
+      .forEach(function (x) {
+        // Una mención o entrega no puede poner por debajo de otro a quien ya encabeza un equipo declarado.
+        const heads = x.e.kind !== 'declared' && declOut[x.e.to] && !declIn[x.e.to];
+        if (heads || reaches(x.e.to, x.e.from)) x.e.back = true;
+        else (accepted[x.e.from] = accepted[x.e.from] || []).push(x.e.to);
+      });
+    const acceptedIn = {}; edges.forEach(function (e) { if (!e.back) acceptedIn[e.to] = (acceptedIn[e.to] || 0) + 1; });
+    // Nivel = camino más largo desde la raíz, sin contar las aristas que cierran ciclos.
+    const level = {}; ids.forEach(function (id) { level[id] = 0; });
+    for (let pass = 0; pass < ids.length + 1; pass++) {
+      let moved = false;
+      edges.forEach(function (e) { if (!e.back && level[e.to] < level[e.from] + 1) { level[e.to] = level[e.from] + 1; moved = true; } });
+      if (!moved) break;
+    }
+    const maxLevel = ids.reduce(function (m, id) { return Math.max(m, level[id]); }, 0);
+    const levels = []; for (let l = 0; l <= maxLevel; l++) levels.push([]);
+    order.slice().sort(function (p, q) { return String(inGraph[p].name).localeCompare(String(inGraph[q].name)); }).forEach(function (id) { levels[level[id]].push(id); });
+    // Orden dentro de cada fila: cerca del promedio de sus padres (unas pasadas bastan).
+    const pos = {};
+    function reindex() { levels.forEach(function (row) { row.forEach(function (id, k) { pos[id] = k; }); }); }
+    reindex();
+    for (let sweep = 0; sweep < 4; sweep++) {
+      levels.forEach(function (row, l) {
+        if (!l) return;
+        const bary = {};
+        row.forEach(function (id) {
+          const ps = edges.filter(function (e) { return e.to === id && !e.back && level[e.from] < l; }).map(function (e) { return pos[e.from]; });
+          bary[id] = ps.length ? ps.reduce(function (s, v) { return s + v; }, 0) / ps.length : pos[id];
+        });
+        row.sort(function (p, q) { return (bary[p] - bary[q]) || (pos[p] - pos[q]); });
+        row.forEach(function (id, k) { pos[id] = k; });
+      });
+    }
+    const outNodes = ids.map(function (id) {
+      const n = inGraph[id];
+      return { i: n.i, ghost: n.ghost, name: n.name, plugin: n.plugin || '', builtins: builtins[id] || [], level: level[id], col: pos[id],
+        coordinator: !!(accepted[id] && accepted[id].length) && !acceptedIn[id], outs: n.out.length, ins: n.inn.length };
+    });
+    const loose = entries.filter(function (x) { return !nodes[x.i]; }).map(function (x) { return x.i; });
+    return { nodes: outNodes, edges: edges, levels: levels, loose: loose };
   }
 
   // ───────────────────────── Armar el agente desde una descripción en lenguaje natural ─────────────────────────
@@ -2677,5 +2838,6 @@
     applyPowerLevel: applyPowerLevel,
     hasSecrets: hasSecrets,
     agentEntry: agentEntry,
+    agentGraph: agentGraph,
   };
 });

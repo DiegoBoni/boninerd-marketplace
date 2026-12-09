@@ -1143,3 +1143,55 @@ test('estudio: copiar funciona con una ventana abierta y la Fábrica pide la cap
   assert.ok(src.includes('topDialog() || document.body'), 'el aviso tiene que ir dentro de la ventana abierta');
   assert.ok(require(path.join(ROOT, 'scripts', 'make-artifact.js')).CAPABILITIES.comments);
 });
+
+/* ── Organigrama de "Mis agentes" ── */
+const orgAgent = (name, fm, body, meta) => Spec.agentEntry('---\nname: ' + name + '\ndescription: Hace ' + name + '\n' + (fm || '') + '\n---\n' + (body || 'Hola.'), Object.assign({ scope: 'user', file: name + '.md', path: '~/.claude/agents/' + name + '.md' }, meta || {}));
+
+test('organigrama: agentEntry resume los rasgos del agente y a quién puede llamar', () => {
+  const a = orgAgent('jefe', 'model: opus\nmemory: user\ntools: Read, Grep, Agent(analista, redactor), mcp__Gmail__*, mcp__Google_Drive__search');
+  assert.deepStrictEqual(a.delegates, ['analista', 'redactor']);
+  assert.ok(a.canDelegate);
+  assert.strictEqual(a.model, 'opus');
+  assert.strictEqual(a.toolCount, 2);
+  assert.strictEqual(a.connectors, 2);
+  assert.strictEqual(a.memory, 'user');
+  const libre = orgAgent('libre', 'tools: Agent, Read');
+  assert.ok(libre.canDelegate && !libre.delegates);
+  assert.ok(orgAgent('todo', '').allTools);
+});
+
+test('organigrama: arma niveles con lo declarado, las entregas y las menciones', () => {
+  const list = [
+    orgAgent('director', 'tools: Read, Agent(analista, redactor, fantasma, Explore)'),
+    orgAgent('analista', '', Spec.withTeam('Analiza.', { delegate: [], report: 'redactor', reportWhat: 'el análisis' })),
+    orgAgent('redactor', '', 'Cuando dudes del precio, consultá a analista.'),
+    orgAgent('legal', '', 'Si algo es raro, derivá al director.'),
+    orgAgent('solo', 'tools: Read'),
+  ];
+  const g = Spec.agentGraph(list);
+  const node = (n) => g.nodes.find((x) => x.name === n);
+  const kinds = (from, to) => g.edges.filter((e) => list[e.from] && list[e.from].name === from && (list[e.to] ? list[e.to].name : e.to) === to).map((e) => e.kind + (e.back ? '*' : ''));
+  assert.deepStrictEqual(kinds('director', 'analista'), ['declared']);
+  assert.deepStrictEqual(kinds('analista', 'redactor'), ['report'], 'si ya le entrega, no se repite como mención');
+  assert.deepStrictEqual(kinds('redactor', 'analista'), ['mention*'], 'cerraría un ciclo: va aparte');
+  assert.deepStrictEqual(kinds('legal', 'director'), ['mention*'], 'una mención no pone a un jefe debajo de otro');
+  assert.ok(node('director').coordinator && node('director').level === 0);
+  assert.ok(!node('legal').coordinator);
+  assert.ok(node('analista').level === 1 && node('redactor').level === 2);
+  assert.ok(g.nodes.some((n) => n.ghost && n.name === 'fantasma'), 'lo que no está cargado se muestra como pendiente');
+  assert.deepStrictEqual(node('director').builtins, ['Explore'], 'los subagentes de Claude Code van en la tarjeta, no en el árbol');
+  assert.ok(!g.nodes.some((n) => n.ghost && /explore/i.test(n.name)));
+  assert.deepStrictEqual(g.loose.map((i) => list[i].name), ['solo']);
+});
+
+test('organigrama: sin vínculos no hay organigrama, y un nombre dentro de otra palabra no cuenta', () => {
+  const g = Spec.agentGraph([orgAgent('max', '', 'Hola'), orgAgent('teo', '', 'Delegá en maximo lo que puedas.')]);
+  assert.strictEqual(g.edges.length, 0);
+  assert.strictEqual(g.loose.length, 2);
+});
+
+test('estudio: Mis agentes dibuja el organigrama', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.ok(src.includes('function renderOrgChart') && src.includes('S.agentGraph(myAgents)'));
+  assert.ok(src.includes('id="agents-org"'));
+});

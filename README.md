@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/releases/latest"><img src="https://img.shields.io/github/v/release/DiegoBoni/boninerd-marketplace?display_name=release&label=%C3%BAltima%20versi%C3%B3n&color=d97757" alt="Última versión"></a>
   <a href="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml"><img src="https://github.com/DiegoBoni/boninerd-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-111%20pasando-2ea44f" alt="111 tests">
+  <img src="https://img.shields.io/badge/tests-115%20pasando-2ea44f" alt="115 tests">
   <img src="https://img.shields.io/badge/Cowork%20%C2%B7%20Claude%20Code%20%C2%B7%20Claude.ai-compatible-8a63d2" alt="Compatible con Cowork, Claude Code y Claude.ai">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
 </p>
@@ -187,6 +187,8 @@ Tildá las apps que necesita: Gmail, Google Drive, Slack, Notion, GitHub… La F
 ### ¿Ya tenés agentes? Abrí **Mis agentes**
 
 El botón **Mis agentes** lista los que ya tenés: los tuyos (`~/.claude/agents`), los del proyecto (`.claude/agents`) y los que vienen en tus plugins, cada uno con su nivel de poder, su riesgo y si tiene errores. Tocá **Ver y editar**, cambiá lo que quieras y **Guardar cambios**: se reemplaza el archivo y queda una copia `.bak` del anterior. Los de **plugins que subiste a tu cuenta** (por ejemplo con "Instalar en Cowork") también se editan: el botón pasa a ser **Actualizar el plugin**, y Claude lo rearma completo, sin perder sus otras skills ni agentes, para que lo instales encima. Los de plugins de otros se pueden ver y copiar como agente tuyo (el plugin los pisa cuando se actualiza).
+
+**Organigrama**: si algunos de tus agentes se pasan trabajo entre sí, arriba de la lista aparecen dibujados como el organigrama de una empresa (quién coordina, a quién le delega, a quién le entrega su resultado), con lo más característico de cada uno: modelo, poder, riesgo, herramientas y conectores. Tocá una tarjeta para abrir ese agente.
 
 ### Paso 6 · Revisá el resumen (y pasale la ficha a TI)
 
