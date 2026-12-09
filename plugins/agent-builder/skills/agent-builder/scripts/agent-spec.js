@@ -2076,6 +2076,10 @@
     return out;
   }
   function titleCase(name) { return String(name || '').split('-').filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' '); }
+  /** Nombre del comando del plugin que pone a la conversación a trabajar como el agente: /<plugin>:agente. */
+  const COMMAND_NAME = 'agente';
+  const COMMAND_FILE = 'commands/' + COMMAND_NAME + '.md';
+  const LEGACY_COMMAND_FILES = ['commands/principal.md']; // hasta la 1.4 se llamaba /<plugin>:principal
   /** Comando que hace que la conversación actual trabaje como este agente (en Cowork es la única forma). */
   function principalCommand(fm, body) {
     const name = fm.name || 'agente';
@@ -2107,19 +2111,19 @@
     const files = {};
     files['.claude-plugin/plugin.json'] = JSON.stringify(manifest, null, 2) + '\n';
     files['agents/' + fm.name + '.md'] = emitAgentFile({ frontmatter: fm, body: agent.body || '' });
-    if (opts.command) files['commands/principal.md'] = principalCommand(fm, agent.body);
+    if (opts.command) files[COMMAND_FILE] = principalCommand(fm, agent.body);
     const ref = pluginName + ':' + fm.name, disp = manifest.displayName;
     files['README.md'] = ['# ' + disp, '', manifest.description, '',
       '## Cómo se usa', '',
       '- **Como ayudante (subagente):** pedile a Claude algo que encaje con su descripción y lo llama solo, o nombralo con `@agent-' + ref + '`.',
-      opts.command ? '- **Como asistente principal de la conversación:** escribí `/' + pluginName + ':principal` (podés sumar tu pedido después del comando). Funciona en Cowork y en Claude Code.' : null,
+      opts.command ? '- **Como asistente principal de la conversación:** escribí `/' + pluginName + ':agente` (podés sumar tu pedido después del comando). Funciona en Cowork y en Claude Code.' : null,
       '- **Siempre como principal en Claude Code:** abrí Claude Code con `claude --agent ' + ref + '`, o agregá `"agent": "' + ref + '"` en tu `.claude/settings.json`.',
       '', '## Instalación', '',
       '- **Cowork:** Personalizar → Plugins → Agregar → Subir plugin, y elegí el .zip.',
       '- **Claude Code:** descomprimí el .zip y corré `claude --plugin-dir <carpeta>`, o publicalo en un marketplace de tu equipo.',
       dropped.length ? '\n> Estos ajustes del agente no se aplican dentro de un plugin y se sacaron: ' + dropped.join(', ') + '. Los conectores se activan desde la pestaña Conectores del plugin o de tu cuenta.' : null,
       '', 'Hecho con la Fábrica de agentes.'].filter(function (l) { return l !== null; }).join('\n') + '\n';
-    return { files: files, dropped: dropped, issues: pluginNameIssues(pluginName), agentRef: pluginName + ':' + fm.name, commandRef: '/' + pluginName + ':principal' };
+    return { files: files, dropped: dropped, issues: pluginNameIssues(pluginName), agentRef: pluginName + ':' + fm.name, commandRef: '/' + pluginName + ':' + COMMAND_NAME };
   }
   /**
    * Pedido para pegar en el chat de Cowork: Claude arma <plugin>.plugin con make-plugin.js y lo deja en la carpeta
@@ -2811,6 +2815,7 @@
     configFromDescription: configFromDescription,
     pluginNameIssues: pluginNameIssues,
     principalCommand: principalCommand,
+    COMMAND_NAME: COMMAND_NAME, COMMAND_FILE: COMMAND_FILE, LEGACY_COMMAND_FILES: LEGACY_COMMAND_FILES,
     pluginFiles: pluginFiles,
     refinePrompt: refinePrompt, commentParts: commentParts,
     coworkInstallPrompt: coworkInstallPrompt,

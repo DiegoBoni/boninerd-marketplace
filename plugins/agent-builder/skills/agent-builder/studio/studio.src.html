@@ -1998,7 +1998,7 @@ function ctlOneChat() {
     verdict,
     h('p', { class: 'help' }, h('b', null, 'Qué pasa cuando se llena: '), 'Claude Code resume lo anterior y sigue (compactación automática), sin cortar el chat. Después del resumen siguen valiendo sus instrucciones y su memoria, y vuelve a leer hasta cinco de los archivos que tocó. Lo que se pierde es el detalle textual de lo hablado: citas exactas, resultados largos.'),
     h('p', { class: 'help' }, h('b', null, 'Cuidado: '), 'un chat eterno se vuelve lento y caro. Cuando termina una tarea conviene limpiarlo (/clear) y dejar que la memoria lleve lo aprendido; si querés cuidar un tema al resumir, usá /compact seguido de qué conservar.'),
-    h('p', { class: 'help' }, h('b', null, 'En Cowork: '), 'instalalo como plugin y empezá el chat con su comando /<plugin>:principal; cada chat de Cowork es una conversación que podés retomar, y la memoria funciona igual.'));
+    h('p', { class: 'help' }, h('b', null, 'En Cowork: '), 'instalalo como plugin y empezá el chat con su comando /<plugin>:agente; cada chat de Cowork es una conversación que podés retomar, y la memoria funciona igual.'));
 }
 
 /* ═════════════ Skills de tu cuenta: elegir cuáles trae precargadas ═════════════ */
@@ -2094,7 +2094,7 @@ function teamNote() {
 }
 function ctlDelegate() {
   var box = h('div', { class: 'stack' });
-  box.append(h('p', { class: 'note soft' }, 'Cómo funciona: usa la herramienta Agent para llamar a otro agente como ayudante, le pasa el pedido y recibe su informe. Se suma Agent(…) a sus herramientas y se lo explicamos en sus instrucciones. La lista solo limita a quién puede llamar cuando este agente es el asistente principal (claude --agent o /<plugin>:principal); como ayudante de otro, puede llamar a cualquiera, hasta tres niveles. Cada ayudante suma costo.'));
+  box.append(h('p', { class: 'note soft' }, 'Cómo funciona: usa la herramienta Agent para llamar a otro agente como ayudante, le pasa el pedido y recibe su informe. Se suma Agent(…) a sus herramientas y se lo explicamos en sus instrucciones. La lista solo limita a quién puede llamar cuando este agente es el asistente principal (claude --agent o /<plugin>:agente); como ayudante de otro, puede llamar a cualquiera, hasta tres niveles. Cada ayudante suma costo.'));
   var list = h('ul', { class: 'tm-list' });
   var manual = h('input', { type: 'text', placeholder: 'Otro agente que no está en la lista: nombre y Enter', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Agregar un agente a mano' });
   function find(ref) { for (var i = 0; i < st.team.delegate.length; i++) if (st.team.delegate[i].name === ref) return i; return -1; }
@@ -3069,7 +3069,7 @@ function openCreate(mode) {
         h('label', { for: 'cr-plugin-name' }, 'Nombre del plugin'), pName,
         h('label', { for: 'cr-plugin-author' }, 'Autor'), pAuthor),
       h('label', { class: 'switch-row', for: 'cr-plugin-cmd' }, pCmd, h('span', null, 'Incluir el comando para usarlo como asistente principal')),
-      h('p', { class: 'help' }, 'Con el comando, escribís /<plugin>:principal y la conversación pasa a trabajar como este agente (sirve en Cowork y en Claude Code). Ojo: en ese modo sus límites de herramientas son instrucciones, no un bloqueo. Para que en Claude Code sea siempre el principal con sus límites reales: claude --agent <plugin>:' + (name || 'agente') + '.'),
+      h('p', { class: 'help' }, 'Con el comando, escribís /<plugin>:agente y la conversación pasa a trabajar como este agente (sirve en Cowork y en Claude Code). Ojo: en ese modo sus límites de herramientas son instrucciones, no un bloqueo. Para que en Claude Code sea siempre el principal con sus límites reales: claude --agent <plugin>:' + (name || 'agente') + '.'),
       dropped.length ? h('p', { class: 'help', style: 'color:var(--warn)' }, 'Dentro de un plugin no se aplican y se sacan: ' + dropped.join(', ') + '. Los conectores se activan desde la pestaña Conectores del plugin o de tu cuenta.') : null,
       msg, h('div', { class: 'row-actions' }, cw, dl), req.status, req.details));
     check();

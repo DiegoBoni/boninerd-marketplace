@@ -79,7 +79,18 @@ function rebuild(pluginDir, agentFile, agentText, opts) {
   const previous = manifest.version;
   manifest.version = opts.version || bump(previous);
   files['.claude-plugin/plugin.json'] = JSON.stringify(manifest, null, 2) + '\n';
-  return { files: files, name: manifest.name, version: manifest.version, previous: previous, ignored: ignored };
+  // El comando que pone la conversación a trabajar como el agente lleva sus instrucciones adentro: se rearma con las nuevas.
+  // Los plugins viejos lo tenían como /<plugin>:principal; ahora es /<plugin>:agente.
+  const legacy = S.LEGACY_COMMAND_FILES.filter(function (f) { return files[f]; });
+  let command = '';
+  if (files[S.COMMAND_FILE] || legacy.length) {
+    const fm = Object.assign({}, parsed.frontmatter);
+    S.PLUGIN_IGNORED.forEach(function (k) { delete fm[k]; });
+    legacy.forEach(function (f) { delete files[f]; });
+    files[S.COMMAND_FILE] = S.principalCommand(fm, parsed.body);
+    command = '/' + manifest.name + ':' + S.COMMAND_NAME;
+  }
+  return { files: files, name: manifest.name, version: manifest.version, previous: previous, ignored: ignored, command: command, renamedCommand: legacy.length > 0 };
 }
 
 function main(argv) {
@@ -101,6 +112,7 @@ function main(argv) {
   const cowork = flag('--cowork');
   const out = writeArchive(res.files, res.name + (cowork ? '.plugin' : '.zip'), value('--out'));
   console.log('Plugin actualizado: ' + out + '  (' + res.name + ' ' + (res.previous || '?') + ' → ' + res.version + ', ' + Object.keys(res.files).length + ' archivos)');
+  if (res.renamedCommand) console.log('El comando para usarlo como asistente principal ahora es ' + res.command + ' (antes terminaba en :principal).');
   if (res.ignored.length) console.log('Ojo: dentro de un plugin no se aplican (quedan en el archivo igual): ' + res.ignored.join(', '));
   if (plugin.uploaded === false) console.log('Ojo: este plugin no lo subiste vos (viene de un marketplace). Si lo instalás, queda como una copia tuya aparte y no se actualiza con el original.');
   console.log(cowork
