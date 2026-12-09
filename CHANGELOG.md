@@ -3,6 +3,14 @@
 Todos los cambios de los plugins de este marketplace. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 Las versiones son por plugin: cada entrada indica a cuál corresponde.
 
+## [1.4.0] - 2026-12-09
+
+### agent-builder
+
+#### Agregado
+- **Organigrama en "Mis agentes"**: cuando hay agentes que se pasan trabajo entre sí, el panel los dibuja como el organigrama de una empresa: arriba quien coordina, abajo a quienes les delega. Cada tarjeta muestra el color del agente, para qué sirve, su modelo, nivel de poder, riesgo, cuántas herramientas y conectores tiene, si recuerda entre conversaciones y qué subagentes de Claude Code usa. Las flechas distinguen a quién *puede* llamar (lo tiene declarado), a quién le *entrega* su resultado al terminar y a quién solo *nombra* para delegarle. Tocá una tarjeta para abrir ese agente. Los agentes que trabajan solos quedan en la lista de abajo.
+- `agentEntry()` resume los rasgos del agente y `agentGraph()` arma el organigrama (4 tests nuevos, 115 en total).
+
 ## [1.3.0] - 2026-12-07
 
 ### agent-builder
