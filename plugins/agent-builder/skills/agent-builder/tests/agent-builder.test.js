@@ -1223,3 +1223,9 @@ test('actualizar un plugin viejo pasa su comando de :principal a :agente y le po
   Object.keys(plain.files).forEach((f) => { const d = path.join(dir2, f); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, plain.files[f]); });
   assert.ok(!Object.keys(U.rebuild(dir2, 'ruben.md', '---\nname: ruben\ndescription: ' + DESC + '\n---\nHola.\n').files).some((f) => f.startsWith('commands/')));
 });
+
+test('organigrama: las tarjetas no se achican y las flechas que saltan de piso van por un carril aparte', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'studio', 'studio.src.html'), 'utf8');
+  assert.ok(src.includes('.org-card > * { flex: none'), 'si los textos se achican se pisan entre sí');
+  assert.ok(src.includes('var skipOf = function (e)'), 'las flechas que cruzan un piso no pueden pasar por detrás de otra tarjeta');
+});

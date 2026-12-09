@@ -3,6 +3,14 @@
 Todos los cambios de los plugins de este marketplace. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones con [SemVer](https://semver.org/lang/es/).
 Las versiones son por plugin: cada entrada indica a cuál corresponde.
 
+## [1.5.1] - 2026-12-09
+
+### agent-builder
+
+#### Corregido
+- **Organigrama de "Mis agentes"**: las tarjetas cortaban los textos (el plugin y la descripción se pisaban) y las flechas de un coordinador a agentes de dos pisos más abajo pasaban por detrás de otra tarjeta, como si salieran de ella. Ahora las tarjetas son más grandes y no se achican, los detalles van en dos filas ordenadas (modelo, poder y riesgo arriba; herramientas, conectores, subagentes de Claude Code y memoria abajo) y esas flechas largas van por un carril al costado.
+- 1 test nuevo (118 en total).
+
 ## [1.5.0] - 2026-12-09
 
 ### agent-builder
