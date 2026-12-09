@@ -559,7 +559,7 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
 .ag-org-scroll { overflow: auto; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); padding: 4px; }
 .ag-org-canvas { position: relative; margin: 0 auto; }
 .ag-org-canvas svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.org-edge { fill: none; stroke-width: 2; }
+.org-edge { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .org-edge.declared { stroke: var(--accent); }
 .org-edge.report { stroke: var(--ok); }
 .org-edge.mention { stroke: var(--muted); stroke-dasharray: 5 4; stroke-width: 1.6; }
@@ -574,9 +574,11 @@ dialog .row-actions { margin-top: 12px; justify-content: flex-end; }
 .org-top { display: flex; gap: 6px; align-items: baseline; justify-content: space-between; min-width: 0; }
 .org-name { font-weight: 700; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .org-role { flex: none; font: 600 10.5px var(--font-body); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); background: var(--accent-soft); border-radius: 99px; padding: 2px 7px; }
-.org-plug { font-size: 11.5px; color: var(--muted); margin-top: -2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.org-desc { font-size: 12.5px; color: var(--muted); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.org-chips { display: flex; flex-wrap: wrap; gap: 3px 5px; margin-top: auto; }
+.org-plug { font-size: 11.5px; color: var(--muted); margin-top: -1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-desc { min-height: 2.6em; font-size: 12.5px; color: var(--muted); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.org-card > * { flex: none; min-width: 0; }
+.org-foot { margin-top: auto; display: grid; gap: 4px; }
+.org-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; align-items: center; }
 .org-chip { font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 99px; background: var(--surface-2); color: var(--ink); white-space: nowrap; }
 .org-chip.risk { padding: 3px 6px; }
 .org-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; align-items: center; }
@@ -6066,7 +6068,7 @@ function renderAgents() {
   });
 }
 /* ── Organigrama: los agentes que se pasan trabajo entre sí ── */
-var ORG = { w: 218, h: 156, gx: 30, gy: 64, pad: 18, side: 56 };
+var ORG = { w: 252, h: 164, gx: 34, gy: 72, pad: 18, side: 56 };
 var SVGNS = 'http://www.w3.org/2000/svg';
 function svgEl(tag, attrs) {
   var el = document.createElementNS(SVGNS, tag);
@@ -6074,18 +6076,18 @@ function svgEl(tag, attrs) {
   return el;
 }
 function orgChips(a, n) {
-  var chips = [];
-  if (a.model) chips.push(h('span', { class: 'org-chip', title: 'Modelo' }, a.model));
-  chips.push(h('span', { class: 'org-chip', title: 'Nivel de poder' }, POWER_NAME[a.power] || a.power));
+  var who = [], what = [];
+  if (a.model) who.push(h('span', { class: 'org-chip', title: 'Modelo' }, a.model));
+  who.push(h('span', { class: 'org-chip', title: 'Nivel de poder' }, POWER_NAME[a.power] || a.power));
   var r = riskChip(a.risk, false);
-  if (r) { r.classList.add('org-chip'); r.title = 'Riesgo ' + S.RISK_LABEL[a.risk].toLowerCase(); chips.push(r); }
+  if (r) { r.classList.add('org-chip'); r.title = 'Riesgo ' + S.RISK_LABEL[a.risk].toLowerCase(); who.push(r); }
   var tools = a.allTools ? 'todas las herramientas' : a.toolCount + (a.toolCount === 1 ? ' herramienta' : ' herramientas');
-  chips.push(h('span', { class: 'org-chip', title: tools }, a.allTools ? '🛠 todas' : '🛠 ' + a.toolCount));
-  if (a.connectors) chips.push(h('span', { class: 'org-chip', title: a.connectors + (a.connectors === 1 ? ' conector' : ' conectores') }, '🔌 ' + a.connectors));
-  if (a.canDelegate && !(a.delegates && a.delegates.length)) chips.push(h('span', { class: 'org-chip', title: 'Tiene la herramienta Agent sin lista: puede llamar a cualquier agente' }, '🧭 llama a cualquiera'));
-  if (n && n.builtins && n.builtins.length) chips.push(h('span', { class: 'org-chip', title: 'Subagentes que trae Claude Code: ' + n.builtins.join(', ') }, '🧩 ' + cut(n.builtins.join(', '), 22)));
-  if (a.memory) chips.push(h('span', { class: 'org-chip', title: 'Recuerda entre conversaciones' }, '🧠 memoria'));
-  return chips;
+  what.push(h('span', { class: 'org-chip', title: tools }, a.allTools ? '🛠 todas' : '🛠 ' + a.toolCount));
+  if (a.connectors) what.push(h('span', { class: 'org-chip', title: a.connectors + (a.connectors === 1 ? ' conector' : ' conectores') }, '🔌 ' + a.connectors));
+  if (n && n.builtins && n.builtins.length) what.push(h('span', { class: 'org-chip', title: 'Subagentes que trae Claude Code: ' + n.builtins.join(', ') }, '🧩 ' + n.builtins.length));
+  if (a.canDelegate && !(a.delegates && a.delegates.length)) what.push(h('span', { class: 'org-chip', title: 'Tiene la herramienta Agent sin lista: puede llamar a cualquier agente' }, '🧭 cualquiera'));
+  if (a.memory) what.push(h('span', { class: 'org-chip', title: 'Recuerda entre conversaciones' }, '🧠'));
+  return [h('div', { class: 'org-chips' }, who), h('div', { class: 'org-chips' }, what)];
 }
 function orgNodeText(n, a) {
   var out = n.outs ? 'le pasa trabajo a ' + n.outs : '', inn = n.ins ? 'lo llaman ' + n.ins : '';
@@ -6097,13 +6099,17 @@ function renderOrgChart() {
   var g = S.agentGraph(myAgents);
   if (!g.edges.length) return;
   var maxRow = g.levels.reduce(function (m, r) { return Math.max(m, r.length); }, 1);
-  var W = maxRow * ORG.w + (maxRow - 1) * ORG.gx + ORG.pad * 2 + ORG.side;
+  var byLevel = {}; g.nodes.forEach(function (n) { byLevel[n.i] = n.level; });
+  // Las flechas que saltan de un piso a otro van por un carril al costado, para no pasar por detrás de otras tarjetas.
+  var skipOf = function (e) { return !e.back && byLevel[e.to] - byLevel[e.from] > 1; };
+  var skips = g.edges.filter(skipOf).length, side = ORG.side + 12 * skips, lane = 0;
+  var W = maxRow * ORG.w + (maxRow - 1) * ORG.gx + ORG.pad * 2 + side;
   var H = g.levels.length * ORG.h + (g.levels.length - 1) * ORG.gy + ORG.pad * 2;
   var pos = {}, byId = {};
   g.nodes.forEach(function (n) { byId[n.i] = n; });
   g.levels.forEach(function (row, l) {
     var rowW = row.length * ORG.w + (row.length - 1) * ORG.gx;
-    row.forEach(function (id, k) { pos[id] = { x: ORG.pad + (W - ORG.side - ORG.pad * 2 - rowW) / 2 + k * (ORG.w + ORG.gx), y: ORG.pad + l * (ORG.h + ORG.gy) }; });
+    row.forEach(function (id, k) { pos[id] = { x: ORG.pad + (W - side - ORG.pad * 2 - rowW) / 2 + k * (ORG.w + ORG.gx), y: ORG.pad + l * (ORG.h + ORG.gy) }; });
   });
   var canvas = h('div', { class: 'ag-org-canvas', style: 'width:' + W + 'px;height:' + H + 'px' });
   var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true', focusable: 'false' });
@@ -6125,6 +6131,10 @@ function renderOrgChart() {
     } else if (e.back) {
       var x1 = f.x + ORG.w, y1 = f.y + ORG.h / 2, x2 = t.x + ORG.w, y2 = t.y + ORG.h / 2, bend = ORG.side - 8;
       d = 'M' + x1 + ',' + y1 + ' C' + (x1 + bend) + ',' + y1 + ' ' + (x2 + bend) + ',' + y2 + ' ' + x2 + ',' + y2;
+    } else if (skipOf(e)) {
+      var cx0 = f.x + ORG.w / 2, cy0 = f.y + ORG.h, cx1 = t.x + ORG.w / 2, cy1 = t.y, laneX = W - side - ORG.pad + 16 + lane * 12, off = lane * 4;
+      lane++;
+      d = 'M' + cx0 + ',' + cy0 + ' V' + (cy0 + 22 + off) + ' H' + laneX + ' V' + (cy1 - 22 - off) + ' H' + cx1 + ' V' + (cy1 - 2);
     } else {
       var ax = f.x + ORG.w / 2, ay = f.y + ORG.h, bx = t.x + ORG.w / 2, by = t.y, dy = Math.max(30, (by - ay) * 0.5);
       d = 'M' + ax + ',' + ay + ' C' + ax + ',' + (ay + dy) + ' ' + bx + ',' + (by - dy) + ' ' + bx + ',' + (by - 2);
@@ -6153,7 +6163,7 @@ function renderOrgChart() {
       h('div', { class: 'org-top' }, h('span', { class: 'org-name' }, a.name), n.coordinator ? h('span', { class: 'org-role', title: 'Nadie le pasa trabajo: reparte el trabajo a otros' }, 'Coordina') : null),
       a.plugin ? h('div', { class: 'org-plug' }, 'plugin ' + a.plugin) : null,
       h('div', { class: 'org-desc' }, a.description ? cut(a.description, 90) : 'Sin descripción'),
-      h('div', { class: 'org-chips' }, orgChips(a, n))));
+      h('div', { class: 'org-foot' }, orgChips(a, n))));
   });
   var scroll = h('div', { class: 'ag-org-scroll', role: 'region', 'aria-label': 'Organigrama de tus agentes', tabindex: '0' }, canvas);
   var real = g.nodes.filter(function (n) { return !n.ghost; }).length;
